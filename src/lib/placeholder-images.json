@@ -1,3 +1,58 @@
 {
-  "placeholderImages": []
+  "placeholderImages": [
+    {
+      "id": "user1",
+      "description": "Professional portrait of a young man",
+      "imageUrl": "https://images.unsplash.com/photo-1624395213043-fa2e123b2656?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&ixid=M3w3NDE5ODJ8MHwxfHNlYXJjaHw3fHxtYW4lMjBwb3J0cmFpdHxlbnwwfHx8fDE3NzEwMjI3MTB8MA&ixlib=rb-4.1.0&q=80&w=1080",
+      "imageHint": "man portrait"
+    },
+    {
+      "id": "user2",
+      "description": "Happy woman in a garden",
+      "imageUrl": "https://images.unsplash.com/photo-1609505848912-b7c3b8b4beda?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&ixid=M3w3NDE5ODJ8MHwxfHNlYXJjaHw2fHx3b21hbiUyMHBvcnRyYWl0fGVufDB8fHx8MTc3MDk4MzY0MXww&ixlib=rb-4.1.0&q=80&w=1080",
+      "imageHint": "woman portrait"
+    },
+    {
+      "id": "user3",
+      "description": "Traveler exploring a city",
+      "imageUrl": "https://images.unsplash.com/photo-1658893947474-36273deb825d?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&ixid=M3w3NDE5ODJ8MHwxfHNlYXJjaHw2fHx0cmF2ZWxlciUyMHBlcnNvbnxlbnwwfHx8fDE3NzEwODc0ODl8MA&ixlib=rb-4.1.0&q=80&w=1080",
+      "imageHint": "traveler person"
+    },
+    {
+      "id": "user4",
+      "description": "Outdoor lifestyle shot",
+      "imageUrl": "https://images.unsplash.com/photo-1675573206424-36f844f7627a?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&ixid=M3w3NDE5ODJ8MHwxfHNlYXJjaHw1fHxsaWZlc3R5bGUlMjBwaG90b2dyYXBoeXxlbnwwfHx8fDE3NzEwODc0ODl8MA&ixlib=rb-4.1.0&q=80&w=1080",
+      "imageHint": "lifestyle photography"
+    },
+    {
+      "id": "user5",
+      "description": "Creative professional at desk",
+      "imageUrl": "https://images.unsplash.com/photo-1573497019940-1c28c88b4f3e?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&ixid=M3w3NDE5ODJ8MHwxfHNlYXJjaHwzfHxmZW1hbGUlMjBwcm9mZXNzaW9uYWx8ZW58MHx8fHwxNzc0OTA2NjEwfDA&ixlib=rb-4.1.0&q=80&w=1080",
+      "imageHint": "female professional"
+    },
+    {
+      "id": "user6",
+      "description": "Young man smiling outdoors",
+      "imageUrl": "https://images.unsplash.com/photo-1506794778202-cad84cf45f1d?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&ixid=M3w3NDE5ODJ8MHwxfHNlYXJjaHw0fHxtYWxlJTIwcG9ydHJhaXR8ZW58MHx8fHwxNzc0OTA2NjEwfDA&ixlib=rb-4.1.0&q=80&w=1080",
+      "imageHint": "male portrait"
+    },
+    {
+      "id": "gallery1",
+      "description": "Scenic landscape view",
+      "imageUrl": "https://images.unsplash.com/photo-1470770841072-f978cf4d019e?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&ixid=M3w3NDE5ODJ8MHwxfHNlYXJjaHw1fHxsYW5kc2NhcGUlMjBuYXR1cmV8ZW58MHx8fHwxNzcwOTY5MDU1fDA&ixlib=rb-4.1.0&q=80&w=1080",
+      "imageHint": "landscape nature"
+    },
+    {
+      "id": "gallery2",
+      "description": "Urban architecture",
+      "imageUrl": "https://images.unsplash.com/photo-1612457152810-5b2244c975e6?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&ixid=M3w3NDE5ODJ8MHwxfHNlYXJjaHwyfHxjaXR5JTIwYXJjaGl0ZWN0dXJlfGVufDB8fHx8MTc3MTA3OTY3M3ww&ixlib=rb-4.1.0&q=80&w=1080",
+      "imageHint": "city architecture"
+    },
+    {
+      "id": "gallery3",
+      "description": "Artistic cafe interior",
+      "imageUrl": "https://images.unsplash.com/photo-1521017432531-fbd92d768814?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&ixid=M3w3NDE5ODJ8MHwxfHNlYXJjaHwxfHxjYWZlJTIwaW50ZXJpb3J8ZW58MHx8fHwxNzcxMDQ0NzUxfDA&ixlib=rb-4.1.0&q=80&w=1080",
+      "imageHint": "cafe interior"
+    }
+  ]
 }
