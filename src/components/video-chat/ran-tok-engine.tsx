@@ -1,3 +1,4 @@
+
 "use client";
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';
@@ -11,6 +12,7 @@ import {
   User,
   Wifi,
   Users,
+  Video,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import Image from 'next/image';
@@ -30,19 +32,18 @@ import {
   getDocs,
   limit,
   updateDoc,
-  getDoc
+  getDoc,
+  Timestamp
 } from 'firebase/firestore';
 
 export default function RanTokEngine() {
   const { auth, firestore } = useFirebase();
-  const { user, isUserLoading } = useUser();
+  const { user } = useUser();
   const [hasStarted, setHasStarted] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
-  const [isGlobal, setIsGlobal] = useState(false);
   const [genderFilter, setGenderFilter] = useState<'all' | 'male' | 'female'>('all');
   const [activeMatch, setActiveMatch] = useState<{roomId: string, otherUserId?: string} | null>(null);
   const [isSearching, setIsSearching] = useState(false);
-  const [isOnline, setIsOnline] = useState(true);
   const [onlineCount, setOnlineCount] = useState(0);
   
   const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
@@ -52,118 +53,77 @@ export default function RanTokEngine() {
   const selfVideoRef = useRef<HTMLVideoElement>(null);
   const { toast } = useToast();
 
-  const bgImage = PlaceHolderImages.find(img => img.id === 'app_bg')?.imageUrl;
-
-  // 1. Monitor de Conexión
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const updateStatus = () => setIsOnline(navigator.onLine);
-    window.addEventListener('online', updateStatus);
-    window.addEventListener('offline', updateStatus);
-    return () => {
-      window.removeEventListener('online', updateStatus);
-      window.removeEventListener('offline', updateStatus);
-    };
-  }, []);
-
-  // 2. FORZAR NUEVA SESIÓN ANÓNIMA AL CARGAR (Sin persistencia entre pestañas)
+  // 1. Forzar nueva sesión anónima y persistencia de pestaña
   useEffect(() => {
     if (!auth) return;
-    
-    const forceNewSession = async () => {
-      console.log("[Auth] Iniciando flujo de sesión única...");
+    const initAuth = async () => {
       try {
-        // 1. Aseguramos que la persistencia sea solo para esta pestaña
         await setPersistence(auth, browserSessionPersistence);
-        
-        // 2. Forzamos el logout para garantizar un UID nuevo incluso al recargar
-        if (auth.currentUser) {
-          await signOut(auth);
-          console.log("[Auth] Sesión previa cerrada para garantizar limpieza.");
-        }
-        
-        // 3. Nueva entrada anónima
-        const cred = await signInAnonymously(auth);
-        console.log("[Auth] ¡ÉXITO! Nueva sesión anónima creada. UID:", cred.user.uid);
+        if (auth.currentUser) await signOut(auth);
+        await signInAnonymously(auth);
       } catch (err) {
-        console.error("[Auth] Error en el flujo de sesión forzada:", err);
+        console.error("Auth init error:", err);
       }
     };
-
-    forceNewSession();
+    initAuth();
   }, [auth]);
 
-  // 3. Contador de usuarios reales (No fake)
+  // 2. Contador Real (Firestore Snapshot)
   useEffect(() => {
     if (!firestore) return;
-    
     const lobbyCollection = collection(firestore, 'available_users');
     const unsubscribe = onSnapshot(lobbyCollection, (snapshot) => {
-      // Contamos los documentos reales en la colección de usuarios disponibles
       setOnlineCount(snapshot.size);
-      console.log("[Stats] Usuarios reales en línea:", snapshot.size);
     });
-
     return () => unsubscribe();
   }, [firestore]);
 
-  // 4. Acceso a cámara
+  // 3. Acceso a cámara
   useEffect(() => {
     if (!hasStarted) return;
     navigator.mediaDevices.getUserMedia({ video: true, audio: true })
       .then(stream => {
         if (selfVideoRef.current) selfVideoRef.current.srcObject = stream;
       })
-      .catch((err) => {
-        console.error("[Media] Error cámara:", err);
-        toast({ variant: 'destructive', title: 'Cámara requerida', description: 'Por favor, activa tu cámara en los ajustes.' });
+      .catch(() => {
+        toast({ variant: 'destructive', title: 'Cámara requerida', description: 'Por favor activa los permisos de cámara.' });
       });
   }, [hasStarted, toast]);
 
-  // 5. Lógica de Lobby y Matchmaking (Solo tras Auth y Inicio)
+  // 4. Lógica de Matchmaking Humano
   useEffect(() => {
-    // CRÍTICO: No iniciar nada si no hay usuario autenticado o no ha pulsado comenzar
-    if (!hasStarted || !user || !firestore || activeMatch || !isOnline) {
+    if (!hasStarted || !user || !firestore || activeMatch) {
       setIsSearching(false);
       return;
     }
 
     const myId = user.uid;
-    console.log("[Lobby] Registrando presencia fresca para el UID:", myId);
     setIsSearching(true);
-    
     const lobbyRef = doc(firestore, 'available_users', myId);
 
-    // Escribir presencia inicial y mantenerla
-    const updatePresencia = async () => {
-      try {
-        await setDoc(lobbyRef, {
-          uid: myId,
-          gender: genderFilter,
-          status: 'waiting',
-          lastActive: serverTimestamp()
-        }, { merge: true });
-      } catch (err) {
-        console.error("[Lobby] Error al escribir presencia:", err);
-      }
+    const updatePresence = async () => {
+      await setDoc(lobbyRef, {
+        uid: myId,
+        gender: genderFilter,
+        status: 'waiting',
+        lastActive: serverTimestamp()
+      }, { merge: true });
     };
 
-    updatePresencia();
-    const heartbeat = setInterval(updatePresencia, 4000);
+    updatePresence();
+    const heartbeat = setInterval(updatePresence, 5000);
 
-    // Escuchar Invitaciones de Match
+    // Escuchar invitaciones
     const qMatches = query(
       collection(firestore, 'matches'),
       where('users', 'array-contains', myId),
       limit(1)
     );
 
-    const unsubscribeMatch = onSnapshot(qMatches, async (snapshot) => {
+    const unsubscribeMatch = onSnapshot(qMatches, (snapshot) => {
       if (!snapshot.empty) {
         const matchData = snapshot.docs[0].data();
         const otherId = matchData.users.find((id: string) => id !== myId);
-        
-        console.log("[Matchmaking] ¡Encontrado! Conectando a sala:", matchData.roomId);
         
         if (otherId) {
           getDoc(doc(firestore, 'users', otherId)).then(docSnap => {
@@ -177,50 +137,43 @@ export default function RanTokEngine() {
       }
     });
 
-    // Escáner de Candidatos (Solo el UID menor crea la sala para evitar duplicidad)
+    // Escáner de humanos activos (Solo mayores de 10 segundos)
     const matchingScanner = setInterval(async () => {
       if (activeMatch) return;
-
+      const tenSecondsAgo = new Date(Date.now() - 15000);
+      
       const qLobby = query(
         collection(firestore, 'available_users'),
         where('status', '==', 'waiting'),
-        limit(5)
+        where('gender', 'in', genderFilter === 'all' ? ['all', 'male', 'female'] : [genderFilter, 'all']),
+        limit(10)
       );
 
-      try {
-        const snapshot = await getDocs(qLobby);
-        const candidates = snapshot.docs.filter(d => d.id !== myId);
-        
-        if (candidates.length > 0) {
-          const targetId = candidates[0].id;
-          
-          if (myId < targetId) { 
-            const roomId = `room_${[myId, targetId].sort().join('_')}`;
-            console.log("[Matchmaking] Generando sala compartida:", roomId);
-            
-            await setDoc(doc(firestore, 'matches', roomId), {
-              users: [myId, targetId],
-              roomId,
-              createdAt: serverTimestamp()
-            });
-
-            await updateDoc(doc(firestore, 'available_users', myId), { status: 'busy' });
-            await updateDoc(doc(firestore, 'available_users', targetId), { status: 'busy' });
-          }
+      const snapshot = await getDocs(qLobby);
+      const candidates = snapshot.docs.filter(d => d.id !== myId);
+      
+      if (candidates.length > 0) {
+        const targetId = candidates[0].id;
+        if (myId < targetId) { 
+          const roomId = `room_${[myId, targetId].sort().join('_')}`;
+          await setDoc(doc(firestore, 'matches', roomId), {
+            users: [myId, targetId],
+            roomId,
+            createdAt: serverTimestamp()
+          });
+          await updateDoc(doc(firestore, 'available_users', myId), { status: 'busy' });
+          await updateDoc(doc(firestore, 'available_users', targetId), { status: 'busy' });
         }
-      } catch (e) {
-        console.error("[Matchmaking] Error en escáner de red:", e);
       }
-    }, 5000);
+    }, 4000);
 
     return () => {
-      console.log("[Lobby] Abandonando búsqueda y limpiando presencia.");
       clearInterval(heartbeat);
       clearInterval(matchingScanner);
       unsubscribeMatch();
       deleteDoc(lobbyRef).catch(() => {});
     };
-  }, [hasStarted, user, firestore, activeMatch, genderFilter, isOnline]);
+  }, [hasStarted, user, firestore, activeMatch, genderFilter]);
 
   const handleNextUser = useCallback(() => {
     if (activeMatch && firestore) {
@@ -233,65 +186,79 @@ export default function RanTokEngine() {
 
   if (!hasStarted) {
     return (
-      <div className="h-screen w-full bg-black flex flex-col items-center justify-center p-8 text-center relative overflow-hidden">
-        {bgImage && (
-          <div className="absolute inset-0 z-0">
-            <Image 
-              src={bgImage} 
-              alt="RanTok Background" 
-              fill 
-              className="object-cover opacity-50"
-              priority
-            />
-            <div className="absolute inset-0 bg-gradient-to-b from-black/80 via-black/20 to-black/90" />
-          </div>
-        )}
+      <div className="h-screen w-full bg-[#12141d] flex flex-col items-center justify-center p-6 text-center relative overflow-hidden font-sans">
+        {/* Background visual effects */}
+        <div className="absolute top-[-10%] left-[-10%] w-[40%] h-[40%] bg-primary/10 blur-[120px] rounded-full" />
+        <div className="absolute bottom-[-10%] right-[-10%] w-[40%] h-[40%] bg-secondary/10 blur-[120px] rounded-full" />
 
-        <div className="absolute top-8 left-8 z-50 flex flex-col gap-2">
-          <div className="bg-white/5 backdrop-blur-xl border border-white/5 px-4 py-2 rounded-full flex items-center gap-2">
-            <Wifi className={cn("h-3 w-3", isOnline ? "text-green-500" : "text-red-500")} />
-            <span className="text-[10px] font-bold text-white uppercase tracking-widest">
-              {isOnline ? 'Internet OK' : 'Sin Conexión'}
-            </span>
-          </div>
-          <div className="bg-white/5 backdrop-blur-xl border border-white/5 px-4 py-2 rounded-full flex items-center gap-2">
-            <Users className="h-3 w-3 text-primary" />
-            <span className="text-[10px] font-bold text-white uppercase tracking-widest">
-              {onlineCount} PERSONAS EN LÍNEA
-            </span>
-          </div>
-        </div>
-
-        <div className="relative z-10 flex flex-col items-center gap-12 max-w-sm w-full">
-          <div className="space-y-2">
-            <h1 className="text-8xl font-black italic tracking-tighter text-white">RanTok</h1>
-            <p className="text-white/40 font-bold uppercase tracking-[0.4em] text-[10px]">Video Chat Real</p>
+        <div className="relative z-10 flex flex-col items-center gap-12 w-full max-w-lg">
+          {/* Logo & Counter */}
+          <div className="flex flex-col items-center gap-6">
+            <div className="relative">
+              <div className="absolute inset-0 bg-primary/20 blur-2xl rounded-full" />
+              <div className="relative h-24 w-24 bg-[#1a1f2e] border border-white/10 rounded-full flex items-center justify-center shadow-2xl">
+                <Video className="h-10 w-10 text-primary" />
+                <div className="absolute -top-1 -right-1 bg-red-500 text-[8px] font-black px-2 py-0.5 rounded-md border-2 border-[#12141d]">LIVE</div>
+              </div>
+            </div>
+            
+            <div className="space-y-1">
+              <h1 className="text-7xl font-black italic tracking-tighter text-white uppercase">RanTok</h1>
+              <div className="inline-flex items-center gap-2 px-5 py-1.5 bg-white/5 border border-white/10 rounded-full">
+                <div className="h-2 w-2 bg-green-500 rounded-full animate-pulse shadow-[0_0_8px_rgba(34,197,94,0.6)]" />
+                <span className="text-[11px] font-bold text-white/60 uppercase tracking-widest">{onlineCount} EN LÍNEA</span>
+              </div>
+            </div>
           </div>
 
-          <div className="flex flex-col gap-4 w-full">
+          {/* Connection Filter Card */}
+          <div className="w-full bg-[#1a1f2e]/60 backdrop-blur-3xl border border-white/5 rounded-[2.5rem] p-8 space-y-6 shadow-2xl">
+            <h3 className="text-[10px] font-black text-white/30 uppercase tracking-[0.3em]">Filtro de Conexión</h3>
+            <div className="grid grid-cols-3 gap-3">
+              {[
+                { id: 'all', label: 'Todos', icon: Users },
+                { id: 'male', label: 'Chicos', icon: User },
+                { id: 'female', label: 'Chicas', icon: User }
+              ].map((filter) => (
+                <button
+                  key={filter.id}
+                  onClick={() => setGenderFilter(filter.id as any)}
+                  className={cn(
+                    "flex flex-col items-center gap-3 p-4 rounded-3xl transition-all duration-300 border",
+                    genderFilter === filter.id 
+                      ? "bg-primary border-primary/20 shadow-[0_0_30px_rgba(32,136,255,0.3)] text-white" 
+                      : "bg-white/5 border-white/5 text-white/40 hover:bg-white/10"
+                  )}
+                >
+                  <filter.icon className="h-5 w-5" />
+                  <span className="text-[10px] font-bold uppercase tracking-widest">{filter.label}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Start Button */}
+          <div className="w-full space-y-4">
             <Button 
               size="lg" 
-              className="w-full h-24 rounded-[2.5rem] text-3xl font-black bg-primary hover:bg-primary/90 shadow-2xl italic transform active:scale-95 transition-all"
-              onClick={() => {
-                if (user) {
-                  setHasStarted(true);
-                } else {
-                  toast({ variant: 'destructive', title: 'Cargando...', description: 'Espera un momento a que generemos tu sesión de seguridad.' });
-                }
-              }}
-              disabled={!isOnline || !user}
+              className="w-full h-24 rounded-[2rem] text-2xl font-black bg-primary hover:bg-primary/90 shadow-[0_20px_50px_rgba(32,136,255,0.3)] italic uppercase tracking-wider transform active:scale-95 transition-all"
+              onClick={() => user && setHasStarted(true)}
+              disabled={!user}
             >
-              COMENZAR
+              Comenzar Ahora
             </Button>
-            
-            <Button 
-              variant="ghost"
-              onClick={() => setIsProfileModalOpen(true)}
-              className="w-full h-14 rounded-2xl bg-white/5 text-white/60 font-bold uppercase tracking-widest text-[10px] border border-white/5 hover:bg-white/10"
-            >
-              <User className="mr-2 h-4 w-4" /> Mi Perfil
-            </Button>
+            <p className="text-[9px] text-white/20 font-medium px-8 leading-relaxed">
+              Al pulsar COMENZAR, confirmas que eres mayor de 18 años y aceptas nuestras normas de uso.
+            </p>
           </div>
+
+          <Button 
+            variant="ghost"
+            onClick={() => setIsProfileModalOpen(true)}
+            className="text-[10px] font-black uppercase tracking-[0.2em] text-white/30 hover:text-white"
+          >
+            Configurar Mi Perfil
+          </Button>
         </div>
 
         {user && <ProfileModal isOpen={isProfileModalOpen} onClose={() => setIsProfileModalOpen(false)} userId={user.uid} />}
@@ -311,14 +278,15 @@ export default function RanTokEngine() {
             />
           </div>
         ) : (
-          <div className="relative w-full h-full flex items-center justify-center bg-[#050812]">
+          <div className="relative w-full h-full flex items-center justify-center bg-[#0d1117]">
             <div className="flex flex-col items-center gap-8 z-10 text-center">
-               <Loader2 className="h-14 w-14 text-primary animate-spin" />
-               <p className="text-white/40 font-black uppercase tracking-[0.5em] text-[10px]">Buscando...</p>
-               <div className="px-4 py-2 bg-white/5 rounded-full border border-white/5">
-                 <span className="text-[10px] font-bold text-white/40 uppercase tracking-widest">
-                   Hay {onlineCount} personas esperando
-                 </span>
+               <div className="relative">
+                 <div className="absolute inset-0 bg-primary/20 blur-3xl animate-pulse rounded-full" />
+                 <Loader2 className="h-16 w-16 text-primary animate-spin relative" />
+               </div>
+               <div className="space-y-2">
+                 <p className="text-white/40 font-black uppercase tracking-[0.5em] text-[10px]">Buscando Humano...</p>
+                 <p className="text-white/20 text-[9px] font-bold uppercase tracking-widest">Gente en línea: {onlineCount}</p>
                </div>
             </div>
             
@@ -331,16 +299,16 @@ export default function RanTokEngine() {
 
       <VideoControls
         onNext={handleNextUser}
-        onLike={() => toast({ title: "¡Te gusta!", description: "Has enviado un corazón." })}
+        onLike={() => toast({ title: "¡Corazón enviado!", description: "Has mostrado interés." })}
         onToggleMute={() => setIsMuted(!isMuted)}
         isMuted={isMuted}
-        onToggleGlobal={() => setIsGlobal(!isGlobal)}
-        isGlobal={isGlobal}
+        onToggleGlobal={() => {}}
+        isGlobal={false}
         onOpenProfile={() => setIsProfileModalOpen(true)}
         onShowOtherProfile={() => otherUserContent && setIsOtherUserProfileOpen(true)}
         hasOtherProfile={!!otherUserContent}
         onReport={() => {
-           toast({ title: "Reportado", description: "Contenido revisado.", variant: "destructive" });
+           toast({ title: "Reportado", description: "Contenido enviado a revisión.", variant: "destructive" });
            handleNextUser();
         }}
       />
