@@ -12,9 +12,11 @@ import {
   User,
   Camera,
   Wifi,
-  Server,
+  Video,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import Image from 'next/image';
+import { PlaceHolderImages } from '@/lib/placeholder-images';
 
 import { useFirebase, useUser } from '@/firebase';
 import { signInAnonymously } from 'firebase/auth';
@@ -50,6 +52,8 @@ export default function RanTokEngine() {
   
   const selfVideoRef = useRef<HTMLVideoElement>(null);
   const { toast } = useToast();
+
+  const bgImage = PlaceHolderImages.find(img => img.id === 'app_bg')?.imageUrl;
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -177,26 +181,41 @@ export default function RanTokEngine() {
   if (!hasStarted) {
     return (
       <div className="h-screen w-full bg-black flex flex-col items-center justify-center p-8 text-center relative overflow-hidden">
+        {/* Background Image inspired by user request */}
+        {bgImage && (
+          <div className="absolute inset-0 z-0">
+            <Image 
+              src={bgImage} 
+              alt="RanTok Background" 
+              fill 
+              className="object-cover opacity-40 grayscale-[0.2]"
+              priority
+              data-ai-hint="video call"
+            />
+            <div className="absolute inset-0 bg-gradient-to-b from-black/80 via-black/40 to-black/90" />
+          </div>
+        )}
+
         <div className="absolute top-8 left-8 z-50 flex gap-4">
           <div className="bg-white/5 backdrop-blur-xl border border-white/5 px-4 py-2 rounded-full flex items-center gap-2">
             <Wifi className={cn("h-3 w-3", isOnline ? "text-green-500" : "text-red-500")} />
-            <span className="text-[10px] font-bold text-white/40 uppercase tracking-tighter">
+            <span className="text-[10px] font-bold text-white uppercase tracking-tighter">
               {isOnline ? 'Online' : 'Offline'}
             </span>
           </div>
         </div>
 
-        <div className="relative z-10 flex flex-col items-center gap-12 max-w-sm w-full">
+        <div className="relative z-10 flex flex-col items-center gap-10 max-w-sm w-full">
           <div className="relative">
-             <div className="w-56 h-56 rounded-full border border-white/5 bg-white/[0.02] flex items-center justify-center backdrop-blur-3xl shadow-[0_0_80px_rgba(32,136,255,0.2)]">
-                <div className="absolute inset-0 border-2 border-primary/20 rounded-full animate-radar" />
-                <Camera className="h-24 w-24 text-primary" />
+             <div className="w-48 h-48 rounded-full border-4 border-white/10 bg-primary/10 flex items-center justify-center backdrop-blur-3xl shadow-[0_0_80px_rgba(32,136,255,0.3)]">
+                <div className="absolute inset-0 border-2 border-primary/40 rounded-full animate-radar" />
+                <Video className="h-20 w-20 text-white" />
              </div>
           </div>
 
-          <div className="space-y-2">
-            <h1 className="text-8xl font-black italic tracking-tighter text-white">RanTok</h1>
-            <p className="text-white/20 font-bold uppercase tracking-[0.4em] text-[10px]">Conecta al instante</p>
+          <div className="space-y-1">
+            <h1 className="text-7xl font-black italic tracking-tighter text-white drop-shadow-2xl">RanTok</h1>
+            <p className="text-white/60 font-bold uppercase tracking-[0.3em] text-[10px]">Conecta al instante</p>
           </div>
 
           <div className="grid grid-cols-3 gap-4 w-full">
@@ -205,11 +224,11 @@ export default function RanTokEngine() {
                 key={t}
                 onClick={() => setGenderFilter(t)}
                 className={cn(
-                  "flex flex-col items-center justify-center gap-3 h-28 rounded-[2rem] transition-all border duration-300",
-                  genderFilter === t ? "bg-primary border-primary shadow-xl scale-105 z-20" : "bg-white/5 border-white/5 text-white/20"
+                  "flex flex-col items-center justify-center gap-3 h-24 rounded-[2rem] transition-all border-2 duration-300 backdrop-blur-xl",
+                  genderFilter === t ? "bg-primary border-primary shadow-xl scale-105 z-20" : "bg-white/5 border-white/5 text-white/40"
                 )}
               >
-                <User className={cn("h-6 w-6", genderFilter === t ? "text-white" : "text-white/20")} />
+                <User className={cn("h-6 w-6", genderFilter === t ? "text-white" : "text-white/40")} />
                 <span className="text-[9px] font-bold uppercase tracking-widest">{t === 'all' ? 'Todos' : t === 'male' ? 'Chicos' : 'Chicas'}</span>
               </button>
             ))}
@@ -218,7 +237,7 @@ export default function RanTokEngine() {
           <div className="flex flex-col gap-4 w-full">
             <Button 
               size="lg" 
-              className="w-full h-24 rounded-[2.5rem] text-2xl font-black bg-primary hover:bg-primary/90 shadow-2xl italic uppercase"
+              className="w-full h-20 rounded-[2rem] text-2xl font-black bg-primary hover:bg-primary/90 shadow-2xl italic uppercase transform active:scale-95 transition-transform"
               onClick={() => setHasStarted(true)}
               disabled={!isOnline || !areServicesAvailable}
             >
@@ -229,7 +248,7 @@ export default function RanTokEngine() {
               variant="ghost"
               size="lg"
               onClick={() => setIsProfileModalOpen(true)}
-              className="w-full h-14 rounded-2xl bg-white/5 text-white/60 font-bold uppercase tracking-widest text-[10px] hover:bg-white/10"
+              className="w-full h-14 rounded-2xl bg-white/10 text-white font-bold uppercase tracking-widest text-[10px] hover:bg-white/20 border border-white/5"
             >
               <User className="mr-2 h-4 w-4" /> Mi Perfil
             </Button>
