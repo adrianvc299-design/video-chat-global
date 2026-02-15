@@ -7,11 +7,11 @@ import { cn } from '@/lib/utils';
 import { 
   Loader2,
   User,
-  CheckCircle2,
   Camera,
   Wifi,
   WifiOff,
-  Globe
+  Globe,
+  AlertCircle
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 
@@ -28,7 +28,8 @@ import {
   onSnapshot,
   serverTimestamp,
   getDocs,
-  limit
+  limit,
+  updateDoc
 } from 'firebase/firestore';
 
 export default function RanTokEngine() {
@@ -41,35 +42,42 @@ export default function RanTokEngine() {
   const [activeMatch, setActiveMatch] = useState<{roomId: string} | null>(null);
   const [isSearching, setIsSearching] = useState(false);
   const [isOnline, setIsOnline] = useState(true);
+  const [connectionError, setConnectionError] = useState<string | null>(null);
   
   const selfVideoRef = useRef<HTMLVideoElement>(null);
   const { toast } = useToast();
 
   // Monitor de internet
   useEffect(() => {
-    const handleOnline = () => setIsOnline(true);
-    const handleOffline = () => setIsOnline(false);
-    if (typeof window !== 'undefined') {
-      window.addEventListener('online', handleOnline);
-      window.addEventListener('offline', handleOffline);
+    const updateOnlineStatus = () => {
       setIsOnline(navigator.onLine);
-    }
+      if (!navigator.onLine) {
+        setConnectionError("Sin conexión a Internet");
+      } else {
+        setConnectionError(null);
+      }
+    };
+
+    window.addEventListener('online', updateOnlineStatus);
+    window.addEventListener('offline', updateOnlineStatus);
+    updateOnlineStatus();
+
     return () => {
-      window.removeEventListener('online', handleOnline);
-      window.removeEventListener('offline', handleOffline);
+      window.removeEventListener('online', updateOnlineStatus);
+      window.removeEventListener('offline', updateOnlineStatus);
     };
   }, []);
 
-  // 1. Auth anónima automática al entrar si no existe
+  // Auth anónima robusta
   useEffect(() => {
-    if (!isUserLoading && !user && auth) {
+    if (!isUserLoading && !user && auth && isOnline) {
       signInAnonymously(auth).catch((err) => {
-        console.error("Auth error:", err);
+        setConnectionError("Error de servidor RanTok");
       });
     }
-  }, [isUserLoading, user, auth]);
+  }, [isUserLoading, user, auth, isOnline]);
 
-  // 2. Cámara
+  // Cámara
   useEffect(() => {
     if (!hasStarted) return;
     
@@ -80,17 +88,17 @@ export default function RanTokEngine() {
       } catch (err) {
         toast({
           variant: 'destructive',
-          title: 'Acceso Denegado',
-          description: 'Necesitamos tu cámara para que RanTok funcione.',
+          title: 'Permiso de Cámara',
+          description: 'Habilita la cámara para que otros puedan verte.',
         });
       }
     };
     enableCamera();
   }, [hasStarted, toast]);
 
-  // 3. Motor de Matching de Alta Disponibilidad
+  // Motor de Matching
   useEffect(() => {
-    if (!hasStarted || !user || !firestore || activeMatch) {
+    if (!hasStarted || !user || !firestore || activeMatch || !isOnline) {
       setIsSearching(false);
       return;
     }
@@ -99,15 +107,18 @@ export default function RanTokEngine() {
     const myId = user.uid;
     const lobbyRef = doc(firestore, 'available_users', myId);
 
-    // Registro inmediato en el lobby
-    setDoc(lobbyRef, {
-      uid: myId,
-      gender: genderFilter,
-      lastActive: serverTimestamp(),
-      status: 'waiting'
-    }, { merge: true });
+    // Registro en el Lobby
+    const register = async () => {
+      await setDoc(lobbyRef, {
+        uid: myId,
+        gender: genderFilter,
+        lastActive: serverTimestamp(),
+        status: 'waiting'
+      }, { merge: true });
+    };
+    register();
 
-    // Escuchar si alguien nos ha creado un match (consulta simple para evitar problemas de índices)
+    // Escuchar matches asignados
     const qMatches = query(
       collection(firestore, 'matches'),
       where('users', 'array-contains', myId),
@@ -123,107 +134,112 @@ export default function RanTokEngine() {
       }
     });
 
-    // Escáner proactivo ultra-rápido (cada 1.5s)
+    // Escáner de otros usuarios
     const scanner = setInterval(async () => {
-      if (activeMatch) return;
+      if (activeMatch || !isOnline) return;
 
       const qLobby = query(
         collection(firestore, 'available_users'),
         where('status', '==', 'waiting'),
-        limit(5)
+        limit(10)
       );
 
       try {
-        const lobbySnapshot = await getDocs(qLobby);
-        const others = lobbySnapshot.docs.filter(d => d.id !== myId);
+        const snapshot = await getDocs(qLobby);
+        const others = snapshot.docs.filter(d => d.id !== myId);
         
         if (others.length > 0) {
-          const target = others[0];
-          const otherId = target.id;
+          const targetId = others[0].id;
 
-          // El ID menor lexicográficamente crea la sala para evitar duplicados
-          if (myId < otherId) {
-            const roomId = `room_${[myId, otherId].sort().join('_')}`;
+          // El ID menor crea la sala (determinista)
+          if (myId < targetId) {
+            const roomId = `rantok_${[myId, targetId].sort().join('_')}`;
             const matchRef = doc(firestore, 'matches', roomId);
             
             await setDoc(matchRef, {
-              users: [myId, otherId],
+              users: [myId, targetId],
               roomId,
               createdAt: serverTimestamp()
             });
             
-            // Marcar como ocupados
-            setDoc(doc(firestore, 'available_users', myId), { status: 'busy' }, { merge: true });
-            setDoc(doc(firestore, 'available_users', otherId), { status: 'busy' }, { merge: true });
+            await updateDoc(doc(firestore, 'available_users', myId), { status: 'busy' });
+            await updateDoc(doc(firestore, 'available_users', targetId), { status: 'busy' });
           }
         }
-      } catch (e) {
-        // Silencio errores de red
-      }
-    }, 1500);
+      } catch (e) {}
+    }, 2000);
 
     return () => {
       unsubscribeMatch();
       clearInterval(scanner);
       deleteDoc(lobbyRef).catch(() => {});
     };
-  }, [hasStarted, user, firestore, activeMatch, genderFilter]);
+  }, [hasStarted, user, firestore, activeMatch, genderFilter, isOnline]);
 
   const handleNextUser = useCallback(() => {
-    // Si tenemos un match activo, lo borramos de Firestore antes de saltar
     if (activeMatch && firestore) {
       deleteDoc(doc(firestore, 'matches', activeMatch.roomId)).catch(() => {});
     }
     setActiveMatch(null);
+    setIsSearching(true);
   }, [activeMatch, firestore]);
 
   if (!hasStarted) {
     return (
       <div className="h-screen w-full bg-black flex flex-col items-center justify-center p-8 text-center relative overflow-hidden">
-        {/* Indicadores de Conexión */}
-        <div className="absolute top-6 left-6 z-50 flex items-center gap-4">
-          <div className="flex items-center gap-2 bg-black/40 backdrop-blur-xl px-4 py-2 rounded-full border border-white/10">
-            {isOnline ? <Wifi className="h-3 w-3 text-green-500" /> : <WifiOff className="h-3 w-3 text-red-500" />}
-            <span className="text-[10px] font-bold text-white/60 uppercase tracking-tighter">
-              {isOnline ? 'Internet OK' : 'Sin Conexión'}
-            </span>
+        {/* Indicadores de Salud de Red */}
+        <div className="absolute top-8 left-8 right-8 z-50 flex justify-between items-center">
+          <div className="flex gap-4">
+            <div className="bg-black/40 backdrop-blur-xl border border-white/10 px-4 py-2 rounded-full flex items-center gap-3">
+              {isOnline ? <Wifi className="h-3 w-3 text-green-500" /> : <WifiOff className="h-3 w-3 text-red-500" />}
+              <span className="text-[10px] font-black text-white/80 uppercase tracking-tighter">
+                {isOnline ? 'Internet OK' : 'Offline'}
+              </span>
+            </div>
+            <div className="bg-black/40 backdrop-blur-xl border border-white/10 px-4 py-2 rounded-full flex items-center gap-3">
+              <div className={cn("w-2 h-2 rounded-full", areServicesAvailable ? "bg-green-500" : "bg-yellow-500")} />
+              <span className="text-[10px] font-black text-white/80 uppercase tracking-tighter">
+                {areServicesAvailable ? 'Servidor OK' : 'Conectando...'}
+              </span>
+            </div>
           </div>
-          <div className="flex items-center gap-2 bg-black/40 backdrop-blur-xl px-4 py-2 rounded-full border border-white/10">
-            <div className={cn("w-2 h-2 rounded-full", areServicesAvailable ? "bg-green-500 animate-pulse" : "bg-yellow-500")} />
-            <span className="text-[10px] font-bold text-white/60 uppercase tracking-tighter">
-              {areServicesAvailable ? 'RanTok Server OK' : 'Conectando Servidor...'}
-            </span>
-          </div>
+          
+          {connectionError && (
+            <div className="bg-red-500/10 border border-red-500/30 px-4 py-2 rounded-full flex items-center gap-3">
+              <AlertCircle className="h-3 w-3 text-red-500" />
+              <span className="text-[10px] font-black text-red-500 uppercase tracking-tighter">{connectionError}</span>
+            </div>
+          )}
         </div>
 
-        <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-full h-full opacity-20 bg-[radial-gradient(circle_at_center,_var(--primary)_0%,_transparent_70%)]" />
+        <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-full h-full opacity-30 bg-[radial-gradient(circle_at_center,_var(--primary)_0%,_transparent_70%)]" />
         
-        <div className="relative z-10 flex flex-col items-center gap-10 max-w-sm w-full">
+        <div className="relative z-10 flex flex-col items-center gap-12 max-w-sm w-full">
           <div className="relative">
-             <div className="w-48 h-48 rounded-full border border-white/10 bg-white/5 flex items-center justify-center backdrop-blur-3xl shadow-[0_0_80px_rgba(32,136,255,0.3)]">
-                <div className="absolute inset-0 border border-primary/40 rounded-full animate-radar" />
-                <div className="absolute top-0 right-4 bg-red-600 text-[10px] font-black px-2 py-0.5 rounded-sm animate-pulse uppercase">LIVE</div>
-                <Camera className="h-20 w-20 text-primary" />
+             <div className="w-56 h-56 rounded-full border border-white/10 bg-white/5 flex items-center justify-center backdrop-blur-3xl shadow-[0_0_100px_rgba(32,136,255,0.4)]">
+                <div className="absolute inset-0 border-2 border-primary/40 rounded-full animate-radar" />
+                <div className="absolute top-0 right-4 bg-red-600 text-[10px] font-black px-3 py-1 rounded-sm animate-pulse uppercase tracking-widest shadow-xl">LIVE</div>
+                <Camera className="h-28 w-28 text-primary" />
              </div>
           </div>
 
-          <div className="space-y-2">
-            <h1 className="text-8xl font-black italic tracking-tighter text-white">RanTok</h1>
-            <p className="text-primary font-black uppercase tracking-[0.3em] text-[10px]">Video Chat Real Global</p>
+          <div className="space-y-4">
+            <h1 className="text-9xl font-black italic tracking-tighter text-white drop-shadow-2xl">RanTok</h1>
+            <p className="text-primary font-black uppercase tracking-[0.4em] text-[11px] bg-primary/10 py-1.5 px-6 rounded-full inline-block">Matching STUN/TURN Activo</p>
           </div>
 
           <div className="grid grid-cols-3 gap-4 w-full">
-            {['all', 'male', 'female'].map((t) => (
+            {(['all', 'male', 'female'] as const).map((t) => (
               <button 
                 key={t}
-                onClick={() => setGenderFilter(t as any)}
+                onClick={() => setGenderFilter(t)}
                 className={cn(
-                  "flex flex-col items-center justify-center gap-2 h-24 rounded-3xl transition-all border",
-                  genderFilter === t ? "bg-primary border-primary/50 shadow-lg scale-105" : "bg-white/5 border-white/5 hover:bg-white/10"
+                  "flex flex-col items-center justify-center gap-3 h-28 rounded-[2.5rem] transition-all border duration-300",
+                  genderFilter === t ? "bg-primary border-primary/50 shadow-2xl scale-110 z-20" : "bg-white/5 border-white/10 hover:bg-white/10 text-white/40"
                 )}
               >
-                <User className="h-6 w-6 text-white" />
-                <span className="text-[9px] font-black uppercase text-white/80">
+                <User className={cn("h-7 w-7", genderFilter === t ? "text-white" : "text-white/40")} />
+                <span className="text-[10px] font-black uppercase tracking-widest">
                   {t === 'all' ? 'TODOS' : t === 'male' ? 'CHICOS' : 'CHICAS'}
                 </span>
               </button>
@@ -232,16 +248,16 @@ export default function RanTokEngine() {
 
           <Button 
             size="lg" 
-            className="w-full h-24 rounded-[2.5rem] text-3xl font-black bg-primary hover:bg-primary/90 shadow-2xl italic uppercase group"
+            className="w-full h-24 rounded-[3rem] text-3xl font-black bg-primary hover:bg-primary/90 shadow-[0_20px_50px_rgba(32,136,255,0.4)] italic uppercase transition-all active:scale-95 disabled:opacity-50"
             onClick={() => setHasStarted(true)}
             disabled={!isOnline || !areServicesAvailable}
           >
-            {isOnline ? 'COMENZAR AHORA' : 'SIN INTERNET'}
+            {isOnline ? 'COMENZAR AHORA' : 'CONECTANDO...'}
           </Button>
 
-          <div className="flex items-center gap-2 text-white/20">
-             <Globe className="h-3 w-3" />
-             <span className="text-[10px] font-bold uppercase tracking-widest">Conecta con el Mundo Real</span>
+          <div className="flex items-center gap-3 text-white/30">
+             <Globe className="h-4 w-4" />
+             <span className="text-[10px] font-black uppercase tracking-[0.3em]">Conexión Global Cifrada</span>
           </div>
         </div>
       </div>
@@ -254,33 +270,42 @@ export default function RanTokEngine() {
         {activeMatch ? (
           <div className="w-full h-full relative">
             <iframe 
-              src={`https://meet.jit.si/${activeMatch.roomId}#config.prejoinPageEnabled=false&config.startWithAudioMuted=${isMuted}&interfaceConfig.TOOLBAR_BUTTONS=[]`} 
+              src={`https://meet.jit.si/${activeMatch.roomId}#config.prejoinPageEnabled=false&config.startWithAudioMuted=${isMuted}&interfaceConfig.TOOLBAR_BUTTONS=[]&config.disableDeepLinking=true`} 
               className="w-full h-full border-none"
-              allow="camera; microphone; fullscreen; autoplay"
+              allow="camera; microphone; fullscreen; autoplay; display-capture"
             />
             <div className="absolute top-8 right-8 z-50">
-               <div className="bg-green-600/90 backdrop-blur-xl px-6 py-3 rounded-2xl text-[11px] font-black text-white flex items-center gap-3 shadow-2xl">
-                 <CheckCircle2 className="h-5 w-5" />
-                 CONECTADO CON OTRO DISPOSITIVO
+               <div className="bg-green-600/90 backdrop-blur-2xl px-8 py-4 rounded-3xl text-[12px] font-black text-white flex items-center gap-4 shadow-[0_20px_40px_rgba(0,0,0,0.5)] border border-white/10">
+                 <div className="w-3 h-3 bg-white rounded-full animate-pulse" />
+                 LLAMADA REAL ACTIVA
                </div>
             </div>
           </div>
         ) : (
-          <div className="relative w-full h-full flex items-center justify-center bg-slate-900">
-            <div className="flex flex-col items-center gap-6 z-10">
-               <Loader2 className="h-12 w-12 text-primary animate-spin" />
-               <p className="text-white/30 font-black uppercase tracking-[0.4em] text-[10px]">
-                 {isSearching ? "Buscando otros dispositivos reales..." : "Iniciando protocolo de matching..."}
-               </p>
+          <div className="relative w-full h-full flex items-center justify-center bg-[#0a0f1d]">
+            <div className="flex flex-col items-center gap-8 z-10 p-10 bg-black/20 rounded-[4rem] backdrop-blur-xl border border-white/5">
+               <div className="relative">
+                 <Loader2 className="h-16 w-16 text-primary animate-spin" />
+                 <div className="absolute inset-0 border-4 border-primary/20 rounded-full" />
+               </div>
+               <div className="text-center space-y-2">
+                 <p className="text-white font-black uppercase tracking-[0.5em] text-[11px]">
+                   {isSearching ? "Buscando otros dispositivos..." : "Iniciando señalización..."}
+                 </p>
+                 <p className="text-white/20 text-[9px] uppercase tracking-widest font-bold">Lobby Global Activo</p>
+               </div>
                {!isOnline && (
-                 <p className="text-red-500 text-xs font-bold uppercase animate-pulse">Reconectando a Internet...</p>
+                 <p className="text-red-500 text-xs font-black uppercase animate-pulse">
+                   RECONECTANDO INTERNET...
+                 </p>
                )}
             </div>
             
-            <div className="absolute top-10 left-10 w-44 h-64 rounded-[2.5rem] overflow-hidden border-2 border-white/10 z-40 bg-black/40 backdrop-blur-2xl shadow-2xl">
+            <div className="absolute top-10 left-10 w-48 h-72 rounded-[3rem] overflow-hidden border-2 border-white/20 z-40 bg-black/40 backdrop-blur-3xl shadow-2xl">
               <video ref={selfVideoRef} className="w-full h-full object-cover -scale-x-100" autoPlay muted playsInline />
-              <div className="absolute bottom-4 left-0 right-0 text-center">
-                 <span className="text-[8px] font-black text-white/40 uppercase tracking-widest">Tu cámara</span>
+              <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent" />
+              <div className="absolute bottom-6 left-0 right-0 text-center">
+                 <span className="text-[9px] font-black text-white/60 uppercase tracking-widest">Tu Vista</span>
               </div>
             </div>
           </div>
@@ -290,7 +315,7 @@ export default function RanTokEngine() {
       <VideoControls
         onNext={handleNextUser}
         onLike={() => {
-           toast({ title: "¡Te gusta!", description: "Señal de corazón enviada." });
+           toast({ title: "¡Me gusta!", description: "Has enviado una señal de corazón." });
         }}
         onToggleMute={() => setIsMuted(!isMuted)}
         isMuted={isMuted}
@@ -298,7 +323,7 @@ export default function RanTokEngine() {
         isGlobal={isGlobal}
         onOpenProfile={() => {}}
         onReport={() => {
-           toast({ title: "Reportado", description: "Enviado a revisión de seguridad.", variant: "destructive" });
+           toast({ title: "Reportado", description: "Contenido enviado a revisión.", variant: "destructive" });
            handleNextUser();
         }}
       />

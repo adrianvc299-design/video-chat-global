@@ -1,7 +1,7 @@
 'use client';
 /**
- * Redireccionamos la configuración personalizada a los SDKs oficiales
- * para evitar duplicidad e Internal Server Errors en Next.js 15.
+ * Redirección de servicios de Firebase para asegurar estabilidad en el cliente.
+ * Se utiliza el inicializador centralizado para evitar errores 500.
  */
 import { initializeFirebase } from '@/firebase';
 
