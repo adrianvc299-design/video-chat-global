@@ -1,4 +1,3 @@
-
 "use client";
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';
@@ -17,7 +16,7 @@ import Image from 'next/image';
 import { PlaceHolderImages } from '@/lib/placeholder-images';
 
 import { useFirebase, useUser } from '@/firebase';
-import { signInAnonymously, signOut } from 'firebase/auth';
+import { signInAnonymously, signOut, setPersistence, browserSessionPersistence } from 'firebase/auth';
 import { 
   doc, 
   setDoc, 
@@ -65,22 +64,27 @@ export default function RanTokEngine() {
     };
   }, []);
 
-  // 2. FORZAR NUEVA SESIÓN ANÓNIMA AL CARGAR
+  // 2. FORZAR NUEVA SESIÓN ANÓNIMA AL CARGAR (Sin persistencia entre pestañas)
   useEffect(() => {
     if (!auth) return;
     
     const forceNewSession = async () => {
-      console.log("[Auth] Iniciando flujo de sesión nueva...");
+      console.log("[Auth] Iniciando flujo de sesión única...");
       try {
-        // Forzamos el logout si ya había alguien para garantizar un UID nuevo
+        // 1. Aseguramos que la persistencia sea solo para esta pestaña
+        await setPersistence(auth, browserSessionPersistence);
+        
+        // 2. Forzamos el logout para garantizar un UID nuevo incluso al recargar
         if (auth.currentUser) {
           await signOut(auth);
-          console.log("[Auth] Sesión anterior cerrada.");
+          console.log("[Auth] Sesión previa cerrada para garantizar limpieza.");
         }
+        
+        // 3. Nueva entrada anónima
         const cred = await signInAnonymously(auth);
         console.log("[Auth] ¡ÉXITO! Nueva sesión anónima creada. UID:", cred.user.uid);
       } catch (err) {
-        console.error("[Auth] Error al forzar nueva sesión anónima:", err);
+        console.error("[Auth] Error en el flujo de sesión forzada:", err);
       }
     };
 
@@ -109,7 +113,7 @@ export default function RanTokEngine() {
     }
 
     const myId = user.uid;
-    console.log("[Lobby] Registrando presencia para el UID:", myId);
+    console.log("[Lobby] Registrando presencia fresca para el UID:", myId);
     setIsSearching(true);
     
     const lobbyRef = doc(firestore, 'available_users', myId);
@@ -123,9 +127,8 @@ export default function RanTokEngine() {
           status: 'waiting',
           lastActive: serverTimestamp()
         }, { merge: true });
-        console.log("[Lobby] Documento disponible_users actualizado.");
       } catch (err) {
-        console.error("[Lobby] Error al escribir en available_users:", err);
+        console.error("[Lobby] Error al escribir presencia:", err);
       }
     };
 
@@ -158,7 +161,7 @@ export default function RanTokEngine() {
       }
     });
 
-    // Escáner de Candidatos (Solo el UID menor crea la sala)
+    // Escáner de Candidatos (Solo el UID menor crea la sala para evitar duplicidad)
     const matchingScanner = setInterval(async () => {
       if (activeMatch) return;
 
@@ -175,7 +178,7 @@ export default function RanTokEngine() {
         if (candidates.length > 0) {
           const targetId = candidates[0].id;
           
-          if (myId < targetId) { // Lógica determinista
+          if (myId < targetId) { 
             const roomId = `room_${[myId, targetId].sort().join('_')}`;
             console.log("[Matchmaking] Generando sala compartida:", roomId);
             
@@ -190,12 +193,12 @@ export default function RanTokEngine() {
           }
         }
       } catch (e) {
-        console.error("[Matchmaking] Error en escáner:", e);
+        console.error("[Matchmaking] Error en escáner de red:", e);
       }
     }, 5000);
 
     return () => {
-      console.log("[Lobby] Abandonando búsqueda.");
+      console.log("[Lobby] Abandonando búsqueda y limpiando presencia.");
       clearInterval(heartbeat);
       clearInterval(matchingScanner);
       unsubscribeMatch();
@@ -238,7 +241,7 @@ export default function RanTokEngine() {
           <div className="bg-white/5 backdrop-blur-xl border border-white/5 px-4 py-2 rounded-full flex items-center gap-2">
             <div className={cn("h-2 w-2 rounded-full", user ? "bg-primary animate-pulse" : "bg-white/20")} />
             <span className="text-[10px] font-bold text-white uppercase tracking-widest">
-              {user ? 'Sesión Lista' : 'Iniciando Auth...'}
+              {user ? 'Sesión Nueva Lista' : 'Iniciando Identidad...'}
             </span>
           </div>
         </div>
@@ -257,7 +260,7 @@ export default function RanTokEngine() {
                 if (user) {
                   setHasStarted(true);
                 } else {
-                  toast({ variant: 'destructive', title: 'Cargando...', description: 'Espera un momento a que se cree tu sesión de seguridad.' });
+                  toast({ variant: 'destructive', title: 'Cargando...', description: 'Espera un momento a que generemos tu sesión de seguridad.' });
                 }
               }}
               disabled={!isOnline || !user}

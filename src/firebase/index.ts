@@ -1,12 +1,13 @@
 'use client';
 
 import { firebaseConfig } from './config';
-import { initializeApp, getApps, getApp, FirebaseApp } from 'firebase/app';
-import { getAuth, Auth } from 'firebase/auth';
-import { getFirestore, Firestore } from 'firebase/firestore';
+import { initializeApp, getApps, getApp } from 'firebase/app';
+import { getAuth, setPersistence, browserSessionPersistence } from 'firebase/auth';
+import { getFirestore } from 'firebase/firestore';
 
 /**
  * Inicialización segura de Firebase para Next.js 15 Client-Side.
+ * Configura la persistencia a nivel de sesión del navegador para evitar usuarios compartidos entre pestañas.
  */
 export function initializeFirebase() {
   if (typeof window === 'undefined') {
@@ -18,8 +19,14 @@ export function initializeFirebase() {
     const auth = getAuth(app);
     const firestore = getFirestore(app);
 
+    // Configuramos la persistencia para que se borre al cerrar la pestaña o ventana
+    setPersistence(auth, browserSessionPersistence).catch(err => {
+      console.error("[Firebase] Error configurando persistencia:", err);
+    });
+
     return { firebaseApp: app, auth, firestore };
   } catch (error) {
+    console.error("[Firebase] Error crítico en inicialización:", error);
     return { firebaseApp: null, auth: null, firestore: null };
   }
 }
