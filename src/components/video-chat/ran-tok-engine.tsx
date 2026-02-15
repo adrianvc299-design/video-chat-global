@@ -1,4 +1,3 @@
-
 "use client";
 
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
@@ -13,13 +12,11 @@ import { Button } from '@/components/ui/button';
 import { 
   Video, 
   Globe, 
-  ShieldCheck, 
   CameraOff, 
   Users, 
   User, 
   MapPin, 
   Sparkles,
-  AlertCircle,
   Heart
 } from 'lucide-react';
 import {
@@ -28,12 +25,11 @@ import {
   DialogDescription,
   DialogHeader,
   DialogTitle,
-  DialogFooter,
 } from "@/components/ui/dialog";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 
 // Firebase Imports
-import { useAuth, useFirestore, useUser } from '@/firebase';
+import { useFirebase, useUser } from '@/firebase';
 import { signInAnonymously } from 'firebase/auth';
 import { 
   doc, 
@@ -45,8 +41,8 @@ import {
   getDocs, 
   onSnapshot, 
   limit,
-  serverTimestamp,
-  addDoc
+  addDoc,
+  onSnapshotsInSync
 } from 'firebase/firestore';
 
 interface UserData {
@@ -90,10 +86,10 @@ const MOCK_USERS: UserData[] = [
 ];
 
 export default function RanTokEngine() {
-  const { auth, firestore, user, isUserLoading } = useFirebase();
+  const { auth, firestore, user } = useFirebase();
   const [hasStarted, setHasStarted] = useState(false);
   const [currentUserIndex, setCurrentUserIndex] = useState(0);
-  const [isMuted, setIsMuted] = useState(true);
+  const [isMuted, setIsMuted] = useState(false);
   const [isGlobal, setIsGlobal] = useState(false);
   const [genderFilter, setGenderFilter] = useState<'all' | 'male' | 'female'>('all');
   const [isProfileOpen, setIsProfileOpen] = useState(false);
@@ -103,183 +99,129 @@ export default function RanTokEngine() {
   const [onlineCount, setOnlineCount] = useState(2450);
   const [likedUsers, setLikedUsers] = useState<UserData[]>([]);
   
-  // Real-time Match State
-  const [activeMatch, setActiveMatch] = useState<{roomId: string, partnerName: string} | null>(null);
+  const [activeMatch, setActiveMatch] = useState<{roomId: string} | null>(null);
   
-  const botVideoRef = useRef<HTMLVideoElement>(null);
   const selfVideoRef = useRef<HTMLVideoElement>(null);
   const touchStart = useRef<number | null>(null);
-  const safetyTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   const { toast } = useToast();
 
   const filteredUsers = useMemo(() => {
-    const list = MOCK_USERS.filter(user => 
-      genderFilter === 'all' || user.gender === genderFilter
-    );
-    return list.length > 0 ? list : MOCK_USERS;
+    return MOCK_USERS.filter(u => genderFilter === 'all' || u.gender === genderFilter);
   }, [genderFilter]);
 
   const currentUser = filteredUsers[currentUserIndex % filteredUsers.length];
 
   // Auth Initialization
   useEffect(() => {
-    if (!user && !isUserLoading) {
-      signInAnonymously(auth).catch(console.error);
+    if (!user) {
+      signInAnonymously(auth).catch(() => {});
     }
-  }, [user, isUserLoading, auth]);
+  }, [user, auth]);
 
-  // Online Counter Simulation
+  // Online Counter
   useEffect(() => {
     const interval = setInterval(() => {
       setOnlineCount(prev => prev + (Math.random() > 0.5 ? 1 : -1));
-    }, 4000);
+    }, 5000);
     return () => clearInterval(interval);
   }, []);
 
-  // Camera & Matching Logic
+  // Matching Logic
   useEffect(() => {
-    if (hasStarted && user) {
-      const getCameraPermission = async () => {
-        try {
-          const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' }, audio: true });
-          setHasCameraPermission(true);
-          if (selfVideoRef.current) {
-            selfVideoRef.current.srcObject = stream;
-          }
-        } catch (error) {
-          setHasCameraPermission(false);
-        }
-      };
-      getCameraPermission();
+    if (!hasStarted || !user || !firestore) return;
 
-      // Start looking for real users
-      findMatch();
-    }
-
-    return () => {
-      if (user) {
-        deleteDoc(doc(firestore, 'available_users', user.uid)).catch(() => {});
+    const getCamera = async () => {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+        setHasCameraPermission(true);
+        if (selfVideoRef.current) selfVideoRef.current.srcObject = stream;
+      } catch (e) {
+        setHasCameraPermission(false);
       }
     };
-  }, [hasStarted, user, firestore]);
+    getCamera();
 
-  const findMatch = async () => {
-    if (!user || !firestore) return;
-
-    // 1. Mark self as available
-    const myRef = doc(firestore, 'available_users', user.uid);
-    await setDoc(myRef, {
-      userId: user.uid,
-      gender: 'unknown',
-      lookingFor: genderFilter,
-      timestamp: Date.now()
-    });
-
-    // 2. Listen for matches created by others
+    // Listen for matches
     const matchesQuery = query(
       collection(firestore, 'matches'),
       where('users', 'array-contains', user.uid),
       limit(1)
     );
 
-    const unsubscribe = onSnapshot(matchesQuery, (snapshot) => {
+    const unsubscribeMatches = onSnapshot(matchesQuery, (snapshot) => {
       if (!snapshot.empty) {
-        const matchData = snapshot.docs[0].data();
-        setActiveMatch({
-          roomId: matchData.roomId,
-          partnerName: "Usuario Real"
-        });
+        const data = snapshot.docs[0].data();
+        setActiveMatch({ roomId: data.roomId });
         setIsTransitioning(false);
       }
     });
 
-    // 3. Try to find someone already waiting
-    const othersQuery = query(
-      collection(firestore, 'available_users'),
-      where('userId', '!=', user.uid),
-      limit(1)
-    );
+    // Announce availability
+    const availableRef = doc(firestore, 'available_users', user.uid);
+    setDoc(availableRef, {
+      userId: user.uid,
+      gender: 'unknown',
+      timestamp: Date.now()
+    });
 
-    const othersSnapshot = await getDocs(othersQuery);
-    if (!othersSnapshot.empty) {
-      const targetUser = othersSnapshot.docs[0].data();
-      const roomId = `RanTok_Room_${Math.random().toString(36).substring(7)}`;
-      
-      // Create match document
-      await addDoc(collection(firestore, 'matches'), {
-        users: [user.uid, targetUser.userId],
-        roomId: roomId,
-        createdAt: Date.now()
-      });
+    // Check for others
+    const findOthers = async () => {
+      const othersQuery = query(
+        collection(firestore, 'available_users'),
+        where('userId', '!=', user.uid),
+        limit(1)
+      );
+      const othersSnap = await getDocs(othersQuery);
+      if (!othersSnap.empty) {
+        const otherUser = othersSnap.docs[0].data();
+        const roomId = `RanTok_${Math.random().toString(36).substring(7)}`;
+        
+        await addDoc(collection(firestore, 'matches'), {
+          users: [user.uid, otherUser.userId],
+          roomId,
+          createdAt: Date.now()
+        });
+        
+        // Cleanup
+        await deleteDoc(doc(firestore, 'available_users', user.uid));
+        await deleteDoc(doc(firestore, 'available_users', otherUser.userId));
+      }
+    };
+    findOthers();
 
-      // Cleanup available status
-      await deleteDoc(doc(firestore, 'available_users', user.uid));
-      await deleteDoc(doc(firestore, 'available_users', targetUser.userId));
-    }
-
-    return () => unsubscribe();
-  };
-
-  const finishTransition = useCallback(() => {
-    setIsTransitioning(false);
-    if (safetyTimeoutRef.current) {
-      clearTimeout(safetyTimeoutRef.current);
-      safetyTimeoutRef.current = null;
-    }
-  }, []);
+    return () => {
+      unsubscribeMatches();
+      deleteDoc(availableRef).catch(() => {});
+    };
+  }, [hasStarted, user, firestore]);
 
   const handleNextUser = useCallback(async () => {
     setIsTransitioning(true);
-    setActiveMatch(null); // Reset real match
+    setActiveMatch(null);
     
     if (user && firestore) {
       await deleteDoc(doc(firestore, 'available_users', user.uid)).catch(() => {});
     }
 
-    if (safetyTimeoutRef.current) clearTimeout(safetyTimeoutRef.current);
-    safetyTimeoutRef.current = setTimeout(() => {
-      finishTransition();
+    setTimeout(() => {
+      setIsTransitioning(false);
+      setCurrentUserIndex(prev => (prev + 1) % filteredUsers.length);
+      // Restart availability if no real match found during transition
+      if (user && firestore) {
+         setDoc(doc(firestore, 'available_users', user.uid), {
+          userId: user.uid,
+          gender: 'unknown',
+          timestamp: Date.now()
+        });
+      }
     }, 1500);
-
-    setCurrentUserIndex((prev) => (prev + 1) % filteredUsers.length);
-    
-    // Retry finding real users
-    findMatch();
-  }, [filteredUsers.length, finishTransition, user, firestore]);
+  }, [user, firestore, filteredUsers.length]);
 
   const handleLike = () => {
     if (!likedUsers.find(u => u.id === currentUser.id)) {
       setLikedUsers(prev => [currentUser, ...prev]);
-      toast({
-        title: "¡Nuevo Match!",
-        description: `Le has dado like. Se ha guardado en tu historial.`,
-      });
+      toast({ title: "¡Nuevo Match!", description: `Le has dado like a ${currentUser.name}.` });
     }
-    handleNextUser();
-  };
-
-  const handleTouchStart = (e: React.TouchEvent) => {
-    if (!hasStarted) return;
-    touchStart.current = e.touches[0].clientY;
-  };
-
-  const handleTouchEnd = (e: React.TouchEvent) => {
-    if (!hasStarted || touchStart.current === null) return;
-    const touchEnd = e.changedTouches[0].clientY;
-    const distance = touchStart.current - touchEnd;
-    
-    if (distance > 50) {
-      handleNextUser();
-    }
-    touchStart.current = null;
-  };
-
-  const submitReport = (reason: string) => {
-    setIsReportOpen(false);
-    toast({
-      title: "Reporte Enviado",
-      description: `Se ha enviado un reporte por "${reason}". Nuestra IA lo revisará de inmediato.`,
-    });
     handleNextUser();
   };
 
@@ -287,86 +229,30 @@ export default function RanTokEngine() {
     return (
       <div className="h-screen w-full bg-slate-950 flex flex-col items-center justify-center p-6 text-center overflow-hidden">
         <div className="absolute inset-0 opacity-20">
-          <Image
-            src={PlaceHolderImages[6].imageUrl}
-            alt="Background"
-            fill
-            className="object-cover blur-2xl scale-110"
-            priority
-          />
+          <Image src={PlaceHolderImages[6].imageUrl} alt="Bg" fill className="object-cover blur-2xl" priority />
         </div>
-        
         <div className="relative z-10 space-y-10 max-w-sm w-full animate-in fade-in zoom-in duration-700">
           <div className="flex flex-col items-center gap-6">
-            <div className="relative">
-               <div className="w-28 h-28 bg-primary/20 rounded-full flex items-center justify-center animate-radar absolute opacity-50" />
-               <div className="w-28 h-28 bg-primary/10 rounded-full flex items-center justify-center relative z-10 shadow-[0_0_50px_rgba(32,136,255,0.3)] border border-primary/20">
-                <Video className="h-12 w-12 text-primary" />
-              </div>
-              <div className="absolute -top-1 -right-1 bg-red-600 text-white text-[10px] font-black px-3 py-1 rounded-full shadow-lg border-2 border-slate-950 animate-pulse">
-                LIVE
-              </div>
+            <div className="w-28 h-28 bg-primary/10 rounded-full flex items-center justify-center relative shadow-[0_0_50px_rgba(32,136,255,0.3)] border border-primary/20">
+              <Video className="h-12 w-12 text-primary" />
             </div>
             <div>
-              <h1 className="text-5xl font-black text-white tracking-tighter italic drop-shadow-2xl leading-none">RanTok</h1>
-              <span className="text-primary font-black text-xl tracking-widest uppercase italic block mt-1">Video Chat Real</span>
+              <h1 className="text-5xl font-black text-white tracking-tighter italic leading-none">RanTok</h1>
               <div className="flex items-center justify-center gap-2 mt-4 bg-white/5 py-1 px-4 rounded-full border border-white/10 safe-blur">
                 <div className="w-2 h-2 bg-green-500 rounded-full animate-pulse" />
-                <p className="text-white/60 text-[11px] font-bold uppercase tracking-[0.2em]">{onlineCount} EN LÍNEA</p>
+                <p className="text-white/60 text-[11px] font-bold uppercase tracking-widest">{onlineCount} EN LÍNEA</p>
               </div>
             </div>
           </div>
-
-          <div className="space-y-8">
-            <div className="bg-white/5 safe-blur rounded-[2.5rem] p-6 border border-white/10 shadow-2xl backdrop-blur-3xl">
-              <p className="text-white/40 text-[10px] uppercase tracking-[0.3em] mb-5 font-black text-center">Filtro de Conexión</p>
-              <div className="grid grid-cols-3 gap-4">
-                <Button
-                  variant="ghost"
-                  className={cn(
-                    "rounded-2xl h-16 flex flex-col gap-1.5 transition-all duration-300 border border-transparent",
-                    genderFilter === 'all' ? "bg-primary text-white shadow-xl glow-blue border-white/10" : "text-white/40 hover:text-white hover:bg-white/10"
-                  )}
-                  onClick={() => setGenderFilter('all')}
-                >
-                  <Users className="h-6 w-6" />
-                  <span className="text-[9px] font-bold uppercase">Todos</span>
-                </Button>
-                <Button
-                  variant="ghost"
-                  className={cn(
-                    "rounded-2xl h-16 flex flex-col gap-1.5 transition-all duration-300 border border-transparent",
-                    genderFilter === 'male' ? "bg-primary text-white shadow-xl glow-blue border-white/10" : "text-white/40 hover:text-white hover:bg-white/10"
-                  )}
-                  onClick={() => setGenderFilter('male')}
-                >
-                  <User className="h-6 w-6" />
-                  <span className="text-[9px] font-bold uppercase">Chicos</span>
-                </Button>
-                <Button
-                  variant="ghost"
-                  className={cn(
-                    "rounded-2xl h-16 flex flex-col gap-1.5 transition-all duration-300 border border-transparent",
-                    genderFilter === 'female' ? "bg-secondary text-white shadow-xl border-white/10" : "text-white/40 hover:text-white hover:bg-white/10"
-                  )}
-                  onClick={() => setGenderFilter('female')}
-                >
-                  <User className="h-6 w-6" />
-                  <span className="text-[9px] font-bold uppercase">Chicas</span>
-                </Button>
-              </div>
-            </div>
-
-            <div className="space-y-4">
-              <Button 
-                size="lg" 
-                className="w-full h-20 rounded-[2.2rem] text-2xl font-black bg-primary hover:bg-primary/90 shadow-[0_20px_40px_rgba(32,136,255,0.4)] transition-all active:scale-95 glow-blue border-t border-white/20"
-                onClick={() => { setHasStarted(true); setIsMuted(false); }}
-              >
-                CONECTAR AHORA
-              </Button>
-              <p className="text-white/30 text-[9px] px-10 leading-relaxed font-medium">Conectamos tu cámara con otros usuarios en línea de forma segura y privada.</p>
-            </div>
+          <div className="space-y-4">
+            <Button 
+              size="lg" 
+              className="w-full h-20 rounded-[2.2rem] text-2xl font-black bg-primary hover:bg-primary/90 shadow-xl glow-blue"
+              onClick={() => setHasStarted(true)}
+            >
+              CONECTAR AHORA
+            </Button>
+            <p className="text-white/30 text-[9px] font-medium px-10">Conectamos tu cámara con otros usuarios reales de forma segura.</p>
           </div>
         </div>
       </div>
@@ -374,18 +260,14 @@ export default function RanTokEngine() {
   }
 
   return (
-    <div 
-      className="video-container bg-black touch-none"
-      onTouchStart={handleTouchStart}
-      onTouchEnd={handleTouchEnd}
-    >
+    <div className="video-container bg-black touch-none">
       <div className="relative w-full h-full">
         {activeMatch ? (
-          <div className="w-full h-full bg-slate-900 animate-in fade-in duration-500">
+          <div className="w-full h-full bg-slate-900">
             <iframe 
               src={`https://meet.jit.si/${activeMatch.roomId}#config.prejoinPageEnabled=false&config.startWithAudioMuted=${isMuted}&interfaceConfig.TOOLBAR_BUTTONS=[]`} 
               className="w-full h-full border-none"
-              allow="camera; microphone; fullscreen; display-capture; autoplay"
+              allow="camera; microphone; fullscreen; autoplay"
             />
             <div className="absolute top-10 right-10 z-40">
                <div className="bg-primary px-4 py-1 rounded-full text-[10px] font-black text-white shadow-lg flex items-center gap-2">
@@ -395,35 +277,25 @@ export default function RanTokEngine() {
             </div>
           </div>
         ) : (
-          <div className={cn("relative w-full h-full transition-all duration-500", isTransitioning ? "scale-105 blur-2xl opacity-40" : "scale-100 blur-0 opacity-100")}>
+          <div className={cn("relative w-full h-full transition-all duration-500", isTransitioning ? "scale-105 blur-2xl opacity-40" : "opacity-100")}>
             {currentUser.videoUrl && (
               <video
                 key={currentUser.videoUrl}
-                ref={botVideoRef}
                 src={currentUser.videoUrl}
                 className="video-feed"
                 autoPlay
                 loop
                 muted={isMuted}
                 playsInline
-                onPlaying={finishTransition}
               />
             )}
-            
             <div className="absolute inset-0 overlay-gradient pointer-events-none" />
-            
-            <div className="absolute top-10 left-10 w-32 h-44 rounded-[2.5rem] overflow-hidden border-2 border-white/20 shadow-2xl z-30 bg-slate-900/60 safe-blur group">
-              <video 
-                ref={selfVideoRef} 
-                className="w-full h-full object-cover -scale-x-100" 
-                autoPlay 
-                muted 
-                playsInline
-              />
+            <div className="absolute top-10 left-10 w-32 h-44 rounded-[2.5rem] overflow-hidden border-2 border-white/20 shadow-2xl z-30 bg-slate-900/60 safe-blur">
+              <video ref={selfVideoRef} className="w-full h-full object-cover -scale-x-100" autoPlay muted playsInline />
               {!hasCameraPermission && (
                 <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/60 text-white p-4">
                   <CameraOff className="h-6 w-6 mb-2 text-white/30" />
-                  <span className="text-[9px] font-black uppercase tracking-tighter text-center">Cámara Requerida</span>
+                  <span className="text-[9px] font-black uppercase text-center">Cámara Requerida</span>
                 </div>
               )}
             </div>
@@ -442,9 +314,7 @@ export default function RanTokEngine() {
                 </Button>
               </SheetTrigger>
               <SheetContent side="right" className="bg-slate-950 border-white/10 text-white">
-                <SheetHeader>
-                  <SheetTitle className="text-white">Historial de Matches</SheetTitle>
-                </SheetHeader>
+                <SheetHeader><SheetTitle className="text-white">Favoritos</SheetTitle></SheetHeader>
                 <div className="mt-8 space-y-4">
                   {likedUsers.map(u => (
                     <div key={u.id} className="flex items-center gap-4 bg-white/5 p-3 rounded-2xl border border-white/10">
@@ -457,20 +327,9 @@ export default function RanTokEngine() {
                 </div>
               </SheetContent>
             </Sheet>
-
-            <div className="flex items-center gap-2.5 bg-white/10 safe-blur px-4 py-2 rounded-full border border-white/10">
-              <div className="w-2 h-2 bg-green-500 rounded-full animate-pulse" />
-              <span className="text-[10px] text-white/90 font-black uppercase tracking-[0.2em]">Buscando...</span>
-            </div>
           </div>
 
-          <GenderFilter 
-            currentFilter={genderFilter} 
-            onFilterChange={(f) => {
-              setGenderFilter(f);
-              handleNextUser();
-            }} 
-          />
+          <GenderFilter currentFilter={genderFilter} onFilterChange={setGenderFilter} />
 
           <div className="absolute bottom-44 left-10 z-20 pointer-events-none">
             <div className="flex items-center gap-2 mb-3 bg-primary/20 safe-blur w-fit px-3 py-1 rounded-full border border-primary/20">
@@ -494,64 +353,19 @@ export default function RanTokEngine() {
         onReport={() => setIsReportOpen(true)}
       />
 
-      <UserProfileOverlay
-        isOpen={isProfileOpen}
-        onClose={() => setIsProfileOpen(false)}
-        user={currentUser}
-      />
-
-      <Dialog open={isReportOpen} onOpenChange={setIsReportOpen}>
-        <DialogContent className="max-w-sm rounded-[2rem] bg-slate-900 border-white/10 text-white">
-          <DialogHeader>
-            <DialogTitle>Reportar Usuario</DialogTitle>
-            <DialogDescription className="text-white/60">
-              ¿Por qué quieres reportar a esta persona?
-            </DialogDescription>
-          </DialogHeader>
-          <div className="flex flex-col gap-3 py-4">
-            {['Inapropiado', 'Acoso', 'Sexual', 'Estafa'].map((reason) => (
-              <Button
-                key={reason}
-                variant="outline"
-                className="justify-start rounded-2xl h-12 border-white/10 text-white/80"
-                onClick={() => submitReport(reason)}
-              >
-                {reason}
-              </Button>
-            ))}
-          </div>
-        </DialogContent>
-      </Dialog>
+      <UserProfileOverlay isOpen={isProfileOpen} onClose={() => setIsProfileOpen(false)} user={currentUser} />
 
       {isTransitioning && (
         <div className="absolute inset-0 z-[100] bg-black/95 safe-blur flex flex-col items-center justify-center gap-10">
           <div className="relative flex items-center justify-center">
             <div className="w-32 h-32 border border-primary/20 rounded-full animate-radar absolute" />
             <div className="w-20 h-20 bg-primary/20 rounded-full flex items-center justify-center relative z-10">
-              <Globe className="h-10 w-10 text-primary animate-spin-slow" />
+              <Globe className="h-10 w-10 text-primary animate-spin" />
             </div>
           </div>
-          <div className="flex flex-col items-center gap-2">
-            <span className="text-white text-2xl font-black tracking-tighter uppercase italic">Buscando personas...</span>
-            <div className="flex items-center gap-2 text-primary font-black text-[11px] uppercase tracking-[0.4em] animate-pulse">
-              <Sparkles className="h-3.5 w-3.5" />
-              <span>Conectando a RanTok</span>
-            </div>
-          </div>
+          <span className="text-white text-2xl font-black uppercase tracking-widest animate-pulse">Buscando usuarios...</span>
         </div>
       )}
     </div>
   );
-}
-
-// Helper hook for easy access
-function useFirebase() {
-  const { auth, firestore, user, isUserLoading } = useAuthUser();
-  return { auth, firestore, user, isUserLoading };
-}
-
-function useAuthUser() {
-  const context = React.useContext(require('@/firebase').FirebaseContext);
-  if (!context) throw new Error('useFirebase must be used within a FirebaseProvider.');
-  return context;
 }
