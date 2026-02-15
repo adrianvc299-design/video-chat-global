@@ -3,6 +3,8 @@
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { VideoControls } from './video-controls';
+import { ProfileModal } from '@/components/profile/profile-modal';
+import { UserProfileOverlay } from './user-profile-overlay';
 import { useToast } from '@/hooks/use-toast';
 import { cn } from '@/lib/utils';
 import { 
@@ -10,9 +12,6 @@ import {
   User,
   Camera,
   Wifi,
-  WifiOff,
-  Globe,
-  ShieldAlert,
   Server,
   Users
 } from 'lucide-react';
@@ -32,13 +31,9 @@ import {
   getDocs,
   limit,
   updateDoc,
-  Timestamp
+  getDoc
 } from 'firebase/firestore';
 
-/**
- * RanTok Engine: Conexión Real Humano a Humano.
- * Optimizado para evitar errores de índice en Firestore.
- */
 export default function RanTokEngine() {
   const { auth, firestore, areServicesAvailable } = useFirebase();
   const { user, isUserLoading } = useUser();
@@ -46,10 +41,14 @@ export default function RanTokEngine() {
   const [isMuted, setIsMuted] = useState(false);
   const [isGlobal, setIsGlobal] = useState(false);
   const [genderFilter, setGenderFilter] = useState<'all' | 'male' | 'female'>('all');
-  const [activeMatch, setActiveMatch] = useState<{roomId: string} | null>(null);
+  const [activeMatch, setActiveMatch] = useState<{roomId: string, otherUserId?: string} | null>(null);
   const [isSearching, setIsSearching] = useState(false);
   const [isOnline, setIsOnline] = useState(true);
-  const [connectionError, setConnectionError] = useState<string | null>(null);
+  
+  // Estados de Perfil
+  const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
+  const [isOtherUserProfileOpen, setIsOtherUserProfileOpen] = useState(false);
+  const [otherUserContent, setOtherUserContent] = useState<any>(null);
   
   const selfVideoRef = useRef<HTMLVideoElement>(null);
   const { toast } = useToast();
@@ -67,7 +66,7 @@ export default function RanTokEngine() {
 
   useEffect(() => {
     if (!isUserLoading && !user && auth && isOnline) {
-      signInAnonymously(auth).catch(() => setConnectionError("Error de Red"));
+      signInAnonymously(auth).catch(() => {});
     }
   }, [isUserLoading, user, auth, isOnline]);
 
@@ -107,10 +106,20 @@ export default function RanTokEngine() {
       limit(1)
     );
 
-    const unsubscribeMatch = onSnapshot(qMatches, (snapshot) => {
+    const unsubscribeMatch = onSnapshot(qMatches, async (snapshot) => {
       if (!snapshot.empty) {
         const matchData = snapshot.docs[0].data();
-        setActiveMatch({ roomId: matchData.roomId });
+        const otherId = matchData.users.find((id: string) => id !== myId);
+        
+        // Cargar perfil del otro usuario
+        if (otherId) {
+          const userDoc = await getDoc(doc(firestore, 'users', otherId));
+          if (userDoc.exists()) {
+            setOtherUserContent(userDoc.data());
+          }
+        }
+        
+        setActiveMatch({ roomId: matchData.roomId, otherUserId: otherId });
         setIsSearching(false);
         clearInterval(heartbeat);
         deleteDoc(lobbyRef).catch(() => {});
@@ -121,16 +130,14 @@ export default function RanTokEngine() {
       if (activeMatch) return;
 
       const thirtySecondsAgo = new Date(Date.now() - 30000);
-      // Consulta simplificada para evitar errores de índice compuesto
       const qLobby = query(
         collection(firestore, 'available_users'),
         where('status', '==', 'waiting'),
-        limit(15)
+        limit(20)
       );
 
       try {
         const snapshot = await getDocs(qLobby);
-        // Filtrado en memoria para evitar requerir un índice compuesto de status + lastActive
         const candidates = snapshot.docs.filter(d => {
           const data = d.data();
           const lastActiveDate = data.lastActive?.toDate?.() || new Date(0);
@@ -150,9 +157,7 @@ export default function RanTokEngine() {
             await updateDoc(doc(firestore, 'available_users', targetId), { status: 'busy' });
           }
         }
-      } catch (e) {
-        console.error("Matching error:", e);
-      }
+      } catch (e) {}
     }, 3000);
 
     return () => {
@@ -168,6 +173,7 @@ export default function RanTokEngine() {
       deleteDoc(doc(firestore, 'matches', activeMatch.roomId)).catch(() => {});
     }
     setActiveMatch(null);
+    setOtherUserContent(null);
     setIsSearching(true);
   }, [activeMatch, firestore]);
 
@@ -178,13 +184,13 @@ export default function RanTokEngine() {
           <div className="bg-black/40 backdrop-blur-xl border border-white/10 px-4 py-2 rounded-full flex items-center gap-2">
             <Wifi className={cn("h-3 w-3", isOnline ? "text-green-500" : "text-red-500")} />
             <span className="text-[10px] font-black text-white/80 uppercase tracking-tighter">
-              {isOnline ? 'Online' : 'Offline'}
+              {isOnline ? 'Internet OK' : 'Offline'}
             </span>
           </div>
           <div className="bg-black/40 backdrop-blur-xl border border-white/10 px-4 py-2 rounded-full flex items-center gap-2">
             <Server className={cn("h-3 w-3", areServicesAvailable ? "text-blue-500" : "text-yellow-500")} />
             <span className="text-[10px] font-black text-white/80 uppercase tracking-tighter">
-              {areServicesAvailable ? 'Servidor OK' : 'Conectando...'}
+              {areServicesAvailable ? 'Servidor RanTok OK' : 'Conectando...'}
             </span>
           </div>
         </div>
@@ -218,20 +224,33 @@ export default function RanTokEngine() {
             ))}
           </div>
 
-          <Button 
-            size="lg" 
-            className="w-full h-24 rounded-[3rem] text-3xl font-black bg-primary hover:bg-primary/90 shadow-[0_20px_50px_rgba(32,136,255,0.4)] italic uppercase"
-            onClick={() => setHasStarted(true)}
-            disabled={!isOnline || !areServicesAvailable}
-          >
-            COMENZAR AHORA
-          </Button>
+          <div className="flex flex-col gap-4 w-full">
+            <Button 
+              size="lg" 
+              className="w-full h-24 rounded-[3rem] text-3xl font-black bg-primary hover:bg-primary/90 shadow-[0_20px_50px_rgba(32,136,255,0.4)] italic uppercase"
+              onClick={() => setHasStarted(true)}
+              disabled={!isOnline || !areServicesAvailable}
+            >
+              COMENZAR AHORA
+            </Button>
+            
+            <Button 
+              variant="outline"
+              size="lg"
+              onClick={() => setIsProfileModalOpen(true)}
+              className="w-full h-16 rounded-2xl border-white/10 bg-white/5 text-white/60 font-black uppercase tracking-widest text-[10px] hover:bg-white/10"
+            >
+              <User className="mr-2 h-4 w-4" /> Configurar Mi Perfil Real
+            </Button>
+          </div>
 
           <div className="flex items-center gap-3 text-white/30">
              <Users className="h-4 w-4" />
              <span className="text-[10px] font-black uppercase tracking-[0.3em]">CERO BOTS - SOLO PERSONAS REALES</span>
           </div>
         </div>
+
+        {user && <ProfileModal isOpen={isProfileModalOpen} onClose={() => setIsProfileModalOpen(false)} userId={user.uid} />}
       </div>
     );
   }
@@ -271,12 +290,30 @@ export default function RanTokEngine() {
         isMuted={isMuted}
         onToggleGlobal={() => setIsGlobal(!isGlobal)}
         isGlobal={isGlobal}
-        onOpenProfile={() => {}}
+        onOpenProfile={() => setIsProfileModalOpen(true)}
+        onShowOtherProfile={() => otherUserContent && setIsOtherUserProfileOpen(true)}
+        hasOtherProfile={!!otherUserContent}
         onReport={() => {
            toast({ title: "Reporte Enviado", description: "Enviado a moderación humana.", variant: "destructive" });
            handleNextUser();
         }}
       />
+
+      {user && <ProfileModal isOpen={isProfileModalOpen} onClose={() => setIsProfileModalOpen(false)} userId={user.uid} />}
+      
+      {otherUserContent && (
+        <UserProfileOverlay 
+          isOpen={isOtherUserProfileOpen} 
+          onClose={() => setIsOtherUserProfileOpen(false)} 
+          user={{
+            name: otherUserContent.username || 'Usuario RanTok',
+            bio: otherUserContent.bio || 'Sin biografía.',
+            avatar: otherUserContent.avatar || 'https://picsum.photos/seed/ran/200/200',
+            gallery: otherUserContent.gallery || [],
+            verified: true
+          }} 
+        />
+      )}
     </div>
   );
 }

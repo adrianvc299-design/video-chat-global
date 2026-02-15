@@ -13,9 +13,9 @@ import {
   Globe, 
   ShieldCheck, 
   Settings,
-  MoreVertical,
   Heart,
-  SkipForward
+  SkipForward,
+  Eye
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import {
@@ -34,6 +34,8 @@ interface VideoControlsProps {
   onToggleGlobal: () => void;
   isGlobal: boolean;
   onOpenProfile: () => void;
+  onShowOtherProfile?: () => void;
+  hasOtherProfile?: boolean;
   onReport: () => void;
 }
 
@@ -45,6 +47,8 @@ export function VideoControls({
   onToggleGlobal,
   isGlobal,
   onOpenProfile,
+  onShowOtherProfile,
+  hasOtherProfile,
   onReport
 }: VideoControlsProps) {
   return (
@@ -64,34 +68,48 @@ export function VideoControls({
           <span className="text-[10px] font-black uppercase tracking-[0.2em]">{isGlobal ? 'RED GLOBAL' : 'RANTOK SERVER'}</span>
         </Button>
         
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
+        <div className="flex gap-4">
+          {hasOtherProfile && (
             <Button
               variant="ghost"
-              size="icon"
-              className="rounded-full bg-white/10 safe-blur text-white border border-white/10 h-12 w-12 hover:bg-white/20 shadow-2xl transition-all"
+              size="sm"
+              onClick={onShowOtherProfile}
+              className="rounded-full px-6 h-12 gap-3 safe-blur bg-primary text-white border border-white/10 shadow-2xl hover:bg-primary/90"
             >
-              <Settings className="h-6 w-6" />
+              <Eye className="h-4 w-4" />
+              <span className="text-[10px] font-black uppercase tracking-[0.2em]">Ver Perfil Real</span>
             </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-64 rounded-[2rem] p-4 safe-blur bg-slate-900/90 border-white/10 mt-3 shadow-2xl">
-            <DropdownMenuItem onClick={onOpenProfile} className="rounded-2xl gap-3 h-14 cursor-pointer font-bold uppercase text-[10px] tracking-widest hover:bg-white/10">
-              <User className="h-5 w-5 text-blue-500" />
-              <span>Mi Perfil RanTok</span>
-            </DropdownMenuItem>
-            <DropdownMenuItem className="rounded-2xl gap-3 h-14 cursor-pointer font-bold uppercase text-[10px] tracking-widest hover:bg-white/10">
-              <RefreshCw className="h-5 w-5 text-green-500" />
-              <span>Cambiar Cámara</span>
-            </DropdownMenuItem>
-            <DropdownMenuSeparator className="bg-white/5 my-2" />
-            <DropdownMenuItem asChild className="rounded-2xl gap-3 h-14 cursor-pointer text-white/30 hover:text-white font-bold uppercase text-[10px] tracking-widest">
-              <a href="/admin">
-                <ShieldCheck className="h-5 w-5" />
-                <span>Modo Supervisor</span>
-              </a>
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
+          )}
+
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="rounded-full bg-white/10 safe-blur text-white border border-white/10 h-12 w-12 hover:bg-white/20 shadow-2xl transition-all"
+              >
+                <Settings className="h-6 w-6" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-64 rounded-[2rem] p-4 safe-blur bg-slate-900/90 border-white/10 mt-3 shadow-2xl">
+              <DropdownMenuItem onClick={onOpenProfile} className="rounded-2xl gap-3 h-14 cursor-pointer font-bold uppercase text-[10px] tracking-widest hover:bg-white/10 text-white">
+                <User className="h-5 w-5 text-blue-500" />
+                <span>Mi Perfil RanTok</span>
+              </DropdownMenuItem>
+              <DropdownMenuItem className="rounded-2xl gap-3 h-14 cursor-pointer font-bold uppercase text-[10px] tracking-widest hover:bg-white/10 text-white">
+                <RefreshCw className="h-5 w-5 text-green-500" />
+                <span>Cambiar Cámara</span>
+              </DropdownMenuItem>
+              <DropdownMenuSeparator className="bg-white/5 my-2" />
+              <DropdownMenuItem asChild className="rounded-2xl gap-3 h-14 cursor-pointer text-white/30 hover:text-white font-bold uppercase text-[10px] tracking-widest">
+                <a href="/admin">
+                  <ShieldCheck className="h-5 w-5" />
+                  <span>Modo Supervisor</span>
+                </a>
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
       </div>
 
       {/* Controles Inferiores */}

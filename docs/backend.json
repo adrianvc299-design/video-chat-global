@@ -1,13 +1,17 @@
+
 {
   "entities": {
     "UserProfile": {
       "title": "UserProfile",
       "type": "object",
-      "description": "Datos del perfil de usuario.",
+      "description": "Datos del perfil de usuario, incluyendo biografía y galería.",
       "properties": {
         "id": { "type": "string" },
         "username": { "type": "string" },
-        "gender": { "type": "string", "enum": ["male", "female", "all"] }
+        "gender": { "type": "string", "enum": ["male", "female", "all"] },
+        "bio": { "type": "string" },
+        "gallery": { "type": "array", "items": { "type": "string" } },
+        "avatar": { "type": "string" }
       },
       "required": ["id", "username", "gender"]
     },
@@ -37,7 +41,7 @@
   "firestore": {
     "/users/{userId}": {
       "schema": "UserProfile",
-      "description": "Perfiles de usuario."
+      "description": "Perfiles de usuario personalizados."
     },
     "/available_users/{userId}": {
       "schema": "AvailableUser",
