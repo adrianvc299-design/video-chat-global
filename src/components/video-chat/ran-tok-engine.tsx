@@ -11,14 +11,13 @@ import {
   Loader2,
   User,
   Wifi,
-  Video,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import Image from 'next/image';
 import { PlaceHolderImages } from '@/lib/placeholder-images';
 
 import { useFirebase, useUser } from '@/firebase';
-import { signInAnonymously } from 'firebase/auth';
+import { signInAnonymously, signOut } from 'firebase/auth';
 import { 
   doc, 
   setDoc, 
@@ -35,7 +34,7 @@ import {
 } from 'firebase/firestore';
 
 export default function RanTokEngine() {
-  const { auth, firestore, areServicesAvailable } = useFirebase();
+  const { auth, firestore } = useFirebase();
   const { user, isUserLoading } = useUser();
   const [hasStarted, setHasStarted] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
@@ -54,35 +53,41 @@ export default function RanTokEngine() {
 
   const bgImage = PlaceHolderImages.find(img => img.id === 'app_bg')?.imageUrl;
 
-  // Monitor de conexión y Log de Proyecto
+  // 1. Monitor de Conexión
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    
-    console.log("[Firebase] Project ID:", firestore?.app.options.projectId);
-    
-    const updateStatus = () => {
-      setIsOnline(navigator.onLine);
-      console.log("[Network] Estado de red:", navigator.onLine ? "ONLINE" : "OFFLINE");
-    };
+    const updateStatus = () => setIsOnline(navigator.onLine);
     window.addEventListener('online', updateStatus);
     window.addEventListener('offline', updateStatus);
     return () => {
       window.removeEventListener('online', updateStatus);
       window.removeEventListener('offline', updateStatus);
     };
-  }, [firestore]);
+  }, []);
 
-  // Login Anónimo Centralizado
+  // 2. FORZAR NUEVA SESIÓN ANÓNIMA AL CARGAR
   useEffect(() => {
-    if (!isUserLoading && !user && auth && isOnline) {
-      console.log("[Auth] Intentando autenticación anónima...");
-      signInAnonymously(auth)
-        .then((cred) => console.log("[Auth] Éxito. UID:", cred.user.uid))
-        .catch((err) => console.error("[Auth] Error 403 o de conexión:", err));
-    }
-  }, [isUserLoading, user, auth, isOnline]);
+    if (!auth) return;
+    
+    const forceNewSession = async () => {
+      console.log("[Auth] Iniciando flujo de sesión nueva...");
+      try {
+        // Forzamos el logout si ya había alguien para garantizar un UID nuevo
+        if (auth.currentUser) {
+          await signOut(auth);
+          console.log("[Auth] Sesión anterior cerrada.");
+        }
+        const cred = await signInAnonymously(auth);
+        console.log("[Auth] ¡ÉXITO! Nueva sesión anónima creada. UID:", cred.user.uid);
+      } catch (err) {
+        console.error("[Auth] Error al forzar nueva sesión anónima:", err);
+      }
+    };
 
-  // Acceso a cámara
+    forceNewSession();
+  }, [auth]);
+
+  // 3. Acceso a cámara
   useEffect(() => {
     if (!hasStarted) return;
     navigator.mediaDevices.getUserMedia({ video: true, audio: true })
@@ -95,31 +100,37 @@ export default function RanTokEngine() {
       });
   }, [hasStarted, toast]);
 
-  // Lógica de Lobby y Matchmaking Reactivo
+  // 4. Lógica de Lobby y Matchmaking (Solo tras Auth y Inicio)
   useEffect(() => {
-    // CRÍTICO: No hacer nada si no hay usuario autenticado o no ha pulsado comenzar
+    // CRÍTICO: No iniciar nada si no hay usuario autenticado o no ha pulsado comenzar
     if (!hasStarted || !user || !firestore || activeMatch || !isOnline) {
       setIsSearching(false);
       return;
     }
 
     const myId = user.uid;
-    console.log("[Lobby] Iniciando presencia para UID:", myId);
+    console.log("[Lobby] Registrando presencia para el UID:", myId);
     setIsSearching(true);
     
     const lobbyRef = doc(firestore, 'available_users', myId);
 
-    // Heartbeat de Presencia
-    const heartbeat = setInterval(() => {
-      setDoc(lobbyRef, {
-        uid: myId,
-        gender: genderFilter,
-        lastActive: serverTimestamp(),
-        status: 'waiting'
-      }, { merge: true })
-      .then(() => console.log("[Lobby] Heartbeat enviado OK"))
-      .catch(err => console.error("[Lobby] Error 403 al escribir presencia:", err));
-    }, 4000);
+    // Escribir presencia inicial y mantenerla
+    const updatePresencia = async () => {
+      try {
+        await setDoc(lobbyRef, {
+          uid: myId,
+          gender: genderFilter,
+          status: 'waiting',
+          lastActive: serverTimestamp()
+        }, { merge: true });
+        console.log("[Lobby] Documento disponible_users actualizado.");
+      } catch (err) {
+        console.error("[Lobby] Error al escribir en available_users:", err);
+      }
+    };
+
+    updatePresencia();
+    const heartbeat = setInterval(updatePresencia, 4000);
 
     // Escuchar Invitaciones de Match
     const qMatches = query(
@@ -133,7 +144,7 @@ export default function RanTokEngine() {
         const matchData = snapshot.docs[0].data();
         const otherId = matchData.users.find((id: string) => id !== myId);
         
-        console.log("[Matchmaking] ¡Invitación recibida! Sala:", matchData.roomId, "Con:", otherId);
+        console.log("[Matchmaking] ¡Encontrado! Conectando a sala:", matchData.roomId);
         
         if (otherId) {
           getDoc(doc(firestore, 'users', otherId)).then(docSnap => {
@@ -145,13 +156,12 @@ export default function RanTokEngine() {
         setIsSearching(false);
         clearInterval(heartbeat);
       }
-    }, (err) => console.error("[Matchmaking] Error escuchando matches:", err));
+    });
 
-    // Escáner Activo de Candidatos (Búsqueda de otros)
+    // Escáner de Candidatos (Solo el UID menor crea la sala)
     const matchingScanner = setInterval(async () => {
       if (activeMatch) return;
 
-      console.log("[Matchmaking] Escaneando lobby...");
       const qLobby = query(
         collection(firestore, 'available_users'),
         where('status', '==', 'waiting'),
@@ -162,15 +172,12 @@ export default function RanTokEngine() {
         const snapshot = await getDocs(qLobby);
         const candidates = snapshot.docs.filter(d => d.id !== myId);
         
-        console.log("[Matchmaking] Candidatos detectados:", candidates.length);
-
         if (candidates.length > 0) {
           const targetId = candidates[0].id;
           
-          // Lógica Determinista: Solo el UID menor crea la sala para evitar duplicados
-          if (myId < targetId) {
+          if (myId < targetId) { // Lógica determinista
             const roomId = `room_${[myId, targetId].sort().join('_')}`;
-            console.log("[Matchmaking] Creando sala compartida:", roomId);
+            console.log("[Matchmaking] Generando sala compartida:", roomId);
             
             await setDoc(doc(firestore, 'matches', roomId), {
               users: [myId, targetId],
@@ -178,9 +185,8 @@ export default function RanTokEngine() {
               createdAt: serverTimestamp()
             });
 
-            // Marcar ocupado para evitar que otros nos inviten
-            updateDoc(doc(firestore, 'available_users', myId), { status: 'busy' }).catch(() => {});
-            updateDoc(doc(firestore, 'available_users', targetId), { status: 'busy' }).catch(() => {});
+            await updateDoc(doc(firestore, 'available_users', myId), { status: 'busy' });
+            await updateDoc(doc(firestore, 'available_users', targetId), { status: 'busy' });
           }
         }
       } catch (e) {
@@ -189,7 +195,7 @@ export default function RanTokEngine() {
     }, 5000);
 
     return () => {
-      console.log("[Lobby] Finalizando sesión de lobby");
+      console.log("[Lobby] Abandonando búsqueda.");
       clearInterval(heartbeat);
       clearInterval(matchingScanner);
       unsubscribeMatch();
@@ -198,7 +204,6 @@ export default function RanTokEngine() {
   }, [hasStarted, user, firestore, activeMatch, genderFilter, isOnline]);
 
   const handleNextUser = useCallback(() => {
-    console.log("[Action] Siguiente usuario...");
     if (activeMatch && firestore) {
       deleteDoc(doc(firestore, 'matches', activeMatch.roomId)).catch(() => {});
     }
@@ -223,7 +228,6 @@ export default function RanTokEngine() {
           </div>
         )}
 
-        {/* Indicadores de Salud Real */}
         <div className="absolute top-8 left-8 z-50 flex flex-col gap-2">
           <div className="bg-white/5 backdrop-blur-xl border border-white/5 px-4 py-2 rounded-full flex items-center gap-2">
             <Wifi className={cn("h-3 w-3", isOnline ? "text-green-500" : "text-red-500")} />
@@ -234,7 +238,7 @@ export default function RanTokEngine() {
           <div className="bg-white/5 backdrop-blur-xl border border-white/5 px-4 py-2 rounded-full flex items-center gap-2">
             <div className={cn("h-2 w-2 rounded-full", user ? "bg-primary animate-pulse" : "bg-white/20")} />
             <span className="text-[10px] font-bold text-white uppercase tracking-widest">
-              {user ? 'RanTok Listo' : 'Conectando Auth...'}
+              {user ? 'Sesión Lista' : 'Iniciando Auth...'}
             </span>
           </div>
         </div>
@@ -245,22 +249,6 @@ export default function RanTokEngine() {
             <p className="text-white/40 font-bold uppercase tracking-[0.4em] text-[10px]">Video Chat Real</p>
           </div>
 
-          <div className="grid grid-cols-3 gap-3 w-full">
-            {(['all', 'male', 'female'] as const).map((t) => (
-              <button 
-                key={t}
-                onClick={() => setGenderFilter(t)}
-                className={cn(
-                  "flex flex-col items-center justify-center gap-3 h-24 rounded-[2.5rem] transition-all duration-500",
-                  genderFilter === t ? "bg-primary text-white shadow-[0_0_40px_rgba(32,136,255,0.4)]" : "bg-white/5 text-white/30 hover:bg-white/10"
-                )}
-              >
-                <User className="h-5 w-5" />
-                <span className="text-[9px] font-black uppercase tracking-widest">{t === 'all' ? 'Todos' : t === 'male' ? 'Chicos' : 'Chicas'}</span>
-              </button>
-            ))}
-          </div>
-
           <div className="flex flex-col gap-4 w-full">
             <Button 
               size="lg" 
@@ -269,7 +257,7 @@ export default function RanTokEngine() {
                 if (user) {
                   setHasStarted(true);
                 } else {
-                  toast({ variant: 'destructive', title: 'Espera un momento', description: 'Estamos conectando con el servidor de seguridad...' });
+                  toast({ variant: 'destructive', title: 'Cargando...', description: 'Espera un momento a que se cree tu sesión de seguridad.' });
                 }
               }}
               disabled={!isOnline || !user}
@@ -307,7 +295,7 @@ export default function RanTokEngine() {
           <div className="relative w-full h-full flex items-center justify-center bg-[#050812]">
             <div className="flex flex-col items-center gap-8 z-10 text-center">
                <Loader2 className="h-14 w-14 text-primary animate-spin" />
-               <p className="text-white/40 font-black uppercase tracking-[0.5em] text-[10px]">Buscando compañía...</p>
+               <p className="text-white/40 font-black uppercase tracking-[0.5em] text-[10px]">Buscando...</p>
             </div>
             
             <div className="absolute top-10 left-10 w-44 h-64 rounded-[2.5rem] overflow-hidden border border-white/10 z-40 bg-black shadow-2xl">
@@ -328,7 +316,7 @@ export default function RanTokEngine() {
         onShowOtherProfile={() => otherUserContent && setIsOtherUserProfileOpen(true)}
         hasOtherProfile={!!otherUserContent}
         onReport={() => {
-           toast({ title: "Reporte Enviado", description: "Contenido revisado.", variant: "destructive" });
+           toast({ title: "Reportado", description: "Contenido revisado.", variant: "destructive" });
            handleNextUser();
         }}
       />
