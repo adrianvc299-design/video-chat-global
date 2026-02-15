@@ -1,3 +1,4 @@
+
 "use client";
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';
@@ -36,7 +37,7 @@ import {
 
 /**
  * RanTok Engine: Conexión Real Humano a Humano.
- * Sin bots. Sin simulaciones. Solo personas reales en línea.
+ * Optimizado para evitar errores de índice en Firestore.
  */
 export default function RanTokEngine() {
   const { auth, firestore, areServicesAvailable } = useFirebase();
@@ -120,28 +121,37 @@ export default function RanTokEngine() {
       if (activeMatch) return;
 
       const thirtySecondsAgo = new Date(Date.now() - 30000);
+      // Consulta simplificada para evitar errores de índice compuesto
       const qLobby = query(
         collection(firestore, 'available_users'),
         where('status', '==', 'waiting'),
-        where('lastActive', '>=', Timestamp.fromDate(thirtySecondsAgo)),
-        limit(5)
+        limit(15)
       );
 
-      const snapshot = await getDocs(qLobby);
-      const candidates = snapshot.docs.filter(d => d.id !== myId);
-      
-      if (candidates.length > 0) {
-        const targetId = candidates[0].id;
-        if (myId < targetId) {
-          const roomId = `room_${[myId, targetId].sort().join('_')}`;
-          await setDoc(doc(firestore, 'matches', roomId), {
-            users: [myId, targetId],
-            roomId,
-            createdAt: serverTimestamp()
-          });
-          await updateDoc(doc(firestore, 'available_users', myId), { status: 'busy' });
-          await updateDoc(doc(firestore, 'available_users', targetId), { status: 'busy' });
+      try {
+        const snapshot = await getDocs(qLobby);
+        // Filtrado en memoria para evitar requerir un índice compuesto de status + lastActive
+        const candidates = snapshot.docs.filter(d => {
+          const data = d.data();
+          const lastActiveDate = data.lastActive?.toDate?.() || new Date(0);
+          return d.id !== myId && lastActiveDate >= thirtySecondsAgo;
+        });
+        
+        if (candidates.length > 0) {
+          const targetId = candidates[0].id;
+          if (myId < targetId) {
+            const roomId = `room_${[myId, targetId].sort().join('_')}`;
+            await setDoc(doc(firestore, 'matches', roomId), {
+              users: [myId, targetId],
+              roomId,
+              createdAt: serverTimestamp()
+            });
+            await updateDoc(doc(firestore, 'available_users', myId), { status: 'busy' });
+            await updateDoc(doc(firestore, 'available_users', targetId), { status: 'busy' });
+          }
         }
+      } catch (e) {
+        console.error("Matching error:", e);
       }
     }, 3000);
 
@@ -169,6 +179,12 @@ export default function RanTokEngine() {
             <Wifi className={cn("h-3 w-3", isOnline ? "text-green-500" : "text-red-500")} />
             <span className="text-[10px] font-black text-white/80 uppercase tracking-tighter">
               {isOnline ? 'Online' : 'Offline'}
+            </span>
+          </div>
+          <div className="bg-black/40 backdrop-blur-xl border border-white/10 px-4 py-2 rounded-full flex items-center gap-2">
+            <Server className={cn("h-3 w-3", areServicesAvailable ? "text-blue-500" : "text-yellow-500")} />
+            <span className="text-[10px] font-black text-white/80 uppercase tracking-tighter">
+              {areServicesAvailable ? 'Servidor OK' : 'Conectando...'}
             </span>
           </div>
         </div>
@@ -208,7 +224,7 @@ export default function RanTokEngine() {
             onClick={() => setHasStarted(true)}
             disabled={!isOnline || !areServicesAvailable}
           >
-            COMENZAR
+            COMENZAR AHORA
           </Button>
 
           <div className="flex items-center gap-3 text-white/30">
