@@ -181,18 +181,18 @@ export default function RanTokEngine() {
   if (!hasStarted) {
     return (
       <div className="h-screen w-full bg-black flex flex-col items-center justify-center p-8 text-center relative overflow-hidden">
-        {/* Background Image inspired by user request */}
+        {/* Background Image Layer */}
         {bgImage && (
           <div className="absolute inset-0 z-0">
             <Image 
               src={bgImage} 
               alt="RanTok Background" 
               fill 
-              className="object-cover opacity-40 grayscale-[0.2]"
+              className="object-cover opacity-50 grayscale-[0.3]"
               priority
               data-ai-hint="video call"
             />
-            <div className="absolute inset-0 bg-gradient-to-b from-black/80 via-black/40 to-black/90" />
+            <div className="absolute inset-0 bg-gradient-to-b from-black/80 via-black/30 to-black/90" />
           </div>
         )}
 
