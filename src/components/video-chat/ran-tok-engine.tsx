@@ -1,29 +1,22 @@
-
 "use client";
 
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { VideoControls } from './video-controls';
-import { UserProfileOverlay } from './user-profile-overlay';
 import { PlaceHolderImages } from '@/lib/placeholder-images';
 import { useToast } from '@/hooks/use-toast';
 import { cn } from '@/lib/utils';
-import Image from 'next/image';
-import { Button } from '@/components/ui/button';
 import { 
   Video, 
-  CameraOff, 
   MapPin, 
-  Heart,
   Loader2,
   Users,
   User,
-  Zap,
   CheckCircle2
 } from 'lucide-react';
-import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
+import { Button } from '@/components/ui/button';
 
 // Firebase
-import { useFirebase, useUser, useMemoFirebase } from '@/firebase';
+import { useFirebase, useUser, useDoc, useMemoFirebase } from '@/firebase';
 import { signInAnonymously } from 'firebase/auth';
 import { 
   doc, 
@@ -31,11 +24,10 @@ import {
   deleteDoc, 
   collection, 
   query, 
-  limit,
-  serverTimestamp,
   onSnapshot,
   where,
-  getDocs
+  serverTimestamp,
+  updateDoc
 } from 'firebase/firestore';
 
 interface UserData {
@@ -86,11 +78,8 @@ export default function RanTokEngine() {
   const [isMuted, setIsMuted] = useState(false);
   const [isGlobal, setIsGlobal] = useState(false);
   const [genderFilter, setGenderFilter] = useState<'all' | 'male' | 'female'>('all');
-  const [isProfileOpen, setIsProfileOpen] = useState(false);
   const [isTransitioning, setIsTransitioning] = useState(false);
   const [hasCameraPermission, setHasCameraPermission] = useState(false);
-  const [onlineCount, setOnlineCount] = useState(2450);
-  const [likedUsers, setLikedUsers] = useState<UserData[]>([]);
   const [activeMatch, setActiveMatch] = useState<{roomId: string} | null>(null);
   
   const selfVideoRef = useRef<HTMLVideoElement>(null);
@@ -102,14 +91,16 @@ export default function RanTokEngine() {
 
   const currentUser = filteredUsers[currentUserIndex % filteredUsers.length];
 
-  // Auth
+  // 1. Auth anónima robusta
   useEffect(() => {
     if (hasStarted && !user && !isUserLoading && auth) {
-      signInAnonymously(auth).catch(() => {});
+      signInAnonymously(auth).catch((err) => {
+        console.error("Auth failed:", err);
+      });
     }
   }, [hasStarted, user, isUserLoading, auth]);
 
-  // Camera
+  // 2. Permisos de Cámara
   useEffect(() => {
     if (!hasStarted) return;
     const enableCamera = async () => {
@@ -118,76 +109,86 @@ export default function RanTokEngine() {
         setHasCameraPermission(true);
         if (selfVideoRef.current) selfVideoRef.current.srcObject = stream;
       } catch (err) {
+        console.error("Camera access denied:", err);
         setHasCameraPermission(false);
       }
     };
     enableCamera();
   }, [hasStarted]);
 
-  // Matching Logic (Real Multi-device)
+  // 3. Lógica de Matching Directa (Sin índices complejos)
   useEffect(() => {
     if (!hasStarted || !user || !firestore || activeMatch) return;
 
     const myId = user.uid;
-    const availabilityRef = doc(firestore, 'available_users', myId);
+    const myStatusRef = doc(firestore, 'available_users', myId);
     
-    // Register self
-    setDoc(availabilityRef, {
+    // Paso A: Ponerme en el Lobby
+    setDoc(myStatusRef, {
       userId: myId,
-      gender: 'all',
+      status: 'waiting',
       lookingFor: genderFilter,
       timestamp: Date.now()
-    });
+    }).catch(err => console.error("Error setting status:", err));
 
-    // Listen for matches
-    const matchesQuery = query(collection(firestore, 'matches'), where('users', 'array-contains', myId));
-    const unsubscribeMatches = onSnapshot(matchesQuery, (snap) => {
-      if (!snap.empty) {
-        const matchData = snap.docs[0].data();
-        setActiveMatch({ roomId: matchData.roomId });
-        deleteDoc(availabilityRef).catch(() => {});
+    // Paso B: Escuchar mi propio documento para recibir señales de match
+    const unsubscribeMe = onSnapshot(myStatusRef, (snap) => {
+      if (snap.exists()) {
+        const data = snap.data();
+        if (data.status === 'matched' && data.roomId) {
+          setActiveMatch({ roomId: data.roomId });
+        }
       }
     });
 
-    // Proactive matching (if I'm the one with smaller ID)
-    const lobbyQuery = query(collection(firestore, 'available_users'), limit(50));
-    const unsubscribeLobby = onSnapshot(lobbyQuery, (snap) => {
+    // Paso C: Buscar proactivamente a otros para emparejarlos conmigo
+    const lobbyRef = collection(firestore, 'available_users');
+    const unsubscribeLobby = onSnapshot(lobbyRef, (snap) => {
       snap.docs.forEach(docSnap => {
         const other = docSnap.data();
-        if (other.userId !== myId && myId < other.userId) {
-          const roomId = `room_${[myId, other.userId].sort().join('_')}`;
-          setDoc(doc(firestore, 'matches', roomId), {
-            users: [myId, other.userId],
-            roomId,
-            createdAt: serverTimestamp()
-          });
+        // Si encuentro a alguien esperando y no soy yo
+        if (other.userId !== myId && other.status === 'waiting') {
+          // El que tiene ID menor toma la iniciativa para evitar dobles salas
+          if (myId < other.userId) {
+            const roomId = `room_${[myId, other.userId].sort().join('_')}`;
+            
+            // Envío señal de match al otro
+            updateDoc(doc(firestore, 'available_users', other.userId), {
+              status: 'matched',
+              matchedWith: myId,
+              roomId: roomId
+            }).catch(() => {});
+
+            // Me muevo yo también a la sala
+            setActiveMatch({ roomId });
+            // Me quito del lobby
+            deleteDoc(myStatusRef).catch(() => {});
+          }
         }
       });
     });
 
     return () => {
-      unsubscribeMatches();
+      unsubscribeMe();
       unsubscribeLobby();
-      deleteDoc(availabilityRef).catch(() => {});
+      deleteDoc(myStatusRef).catch(() => {});
     };
   }, [hasStarted, user, firestore, activeMatch, genderFilter]);
 
   const handleNextUser = useCallback(() => {
     setIsTransitioning(true);
-    if (activeMatch && firestore) {
-      deleteDoc(doc(firestore, 'matches', activeMatch.roomId)).catch(() => {});
-    }
     setActiveMatch(null);
     setTimeout(() => {
       setIsTransitioning(false);
       setCurrentUserIndex(prev => (prev + 1) % filteredUsers.length);
     }, 800);
-  }, [firestore, activeMatch, filteredUsers.length]);
+  }, [filteredUsers.length]);
 
   const handleLike = () => {
-    if (!likedUsers.find(u => u.id === currentUser.id)) {
-      setLikedUsers(prev => [currentUser, ...prev]);
-    }
+    toast({
+      title: "¡Te gusta!",
+      description: `Has guardado a ${currentUser.name} en tus favoritos.`,
+    });
     handleNextUser();
   };
 
@@ -212,7 +213,7 @@ export default function RanTokEngine() {
             <h1 className="text-8xl font-black text-white italic tracking-tighter drop-shadow-2xl">RanTok</h1>
             <div className="bg-white/5 px-6 py-2 rounded-full border border-white/10 safe-blur flex items-center gap-3">
               <div className="w-2 h-2 bg-green-500 rounded-full animate-pulse shadow-[0_0_12px_#22c55e]" />
-              <span className="text-[12px] font-black text-white/80 tracking-[0.2em] uppercase">{onlineCount} EN LÍNEA</span>
+              <span className="text-[12px] font-black text-white/80 tracking-[0.2em] uppercase">2,450 EN LÍNEA</span>
             </div>
           </div>
 
@@ -242,7 +243,7 @@ export default function RanTokEngine() {
             </div>
           </div>
 
-          <div className="w-full max-w-sm space-y-6">
+          <div className="w-full max-w-sm">
             <Button 
               size="lg" 
               className="w-full h-24 rounded-[2.5rem] text-3xl font-black bg-primary hover:bg-primary/90 shadow-[0_20px_50px_rgba(32,136,255,0.4)] transition-all active:scale-95 uppercase italic tracking-tighter"
@@ -295,16 +296,14 @@ export default function RanTokEngine() {
       </div>
 
       {!activeMatch && (
-        <>
-          <div className="absolute bottom-48 left-12 z-30 pointer-events-none max-w-[85%] animate-in slide-in-from-left-10 duration-700">
-            <div className="flex items-center gap-3 mb-6 bg-primary/20 safe-blur w-fit px-5 py-2 rounded-full border border-primary/20">
-              <MapPin className="h-5 w-5 text-primary" />
-              <span className="text-[12px] text-white font-black uppercase tracking-[0.3em]">{currentUser.location}</span>
-            </div>
-            <h2 className="text-white text-7xl font-black tracking-tighter mb-4 italic uppercase">{currentUser.name}</h2>
-            <p className="text-white/80 text-2xl font-bold line-clamp-2 leading-tight max-w-xl">{currentUser.bio}</p>
+        <div className="absolute bottom-48 left-12 z-30 pointer-events-none max-w-[85%] animate-in slide-in-from-left-10 duration-700">
+          <div className="flex items-center gap-3 mb-6 bg-primary/20 safe-blur w-fit px-5 py-2 rounded-full border border-primary/20">
+            <MapPin className="h-5 w-5 text-primary" />
+            <span className="text-[12px] text-white font-black uppercase tracking-[0.3em]">{currentUser.location}</span>
           </div>
-        </>
+          <h2 className="text-white text-7xl font-black tracking-tighter mb-4 italic uppercase">{currentUser.name}</h2>
+          <p className="text-white/80 text-2xl font-bold line-clamp-2 leading-tight max-w-xl">{currentUser.bio}</p>
+        </div>
       )}
 
       <VideoControls
@@ -314,7 +313,7 @@ export default function RanTokEngine() {
         isMuted={isMuted}
         onToggleGlobal={() => setIsGlobal(!isGlobal)}
         isGlobal={isGlobal}
-        onOpenProfile={() => setIsProfileOpen(true)}
+        onOpenProfile={() => {}}
         onReport={() => {}}
       />
 

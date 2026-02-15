@@ -1,4 +1,3 @@
-
 'use client';
 
 import { firebaseConfig } from './config';
@@ -11,8 +10,8 @@ let auth: Auth;
 let firestore: Firestore;
 
 /**
- * Safe Firebase initialization for Next.js 15.
- * Returns core services only on client-side.
+ * Inicialización robusta de Firebase para Next.js 15.
+ * Garantiza que los servicios solo se instancien en el cliente.
  */
 export function initializeFirebase() {
   if (typeof window === 'undefined') {
@@ -23,20 +22,29 @@ export function initializeFirebase() {
     };
   }
 
-  if (!getApps().length) {
-    app = initializeApp(firebaseConfig);
-  } else {
-    app = getApp();
+  try {
+    if (!getApps().length) {
+      app = initializeApp(firebaseConfig);
+    } else {
+      app = getApp();
+    }
+    
+    auth = getAuth(app);
+    firestore = getFirestore(app);
+    
+    return {
+      firebaseApp: app,
+      auth,
+      firestore
+    };
+  } catch (error) {
+    console.error('Error initializing Firebase:', error);
+    return {
+      firebaseApp: null,
+      auth: null,
+      firestore: null
+    };
   }
-  
-  auth = getAuth(app);
-  firestore = getFirestore(app);
-  
-  return {
-    firebaseApp: app,
-    auth,
-    firestore
-  };
 }
 
 export * from './provider';
