@@ -12,6 +12,7 @@ interface FirebaseClientProviderProps {
 }
 
 export function FirebaseClientProvider({ children }: FirebaseClientProviderProps) {
+  const [mounted, setMounted] = useState(false);
   const [services, setServices] = useState<{
     firebaseApp: FirebaseApp | null;
     auth: Auth | null;
@@ -23,7 +24,7 @@ export function FirebaseClientProvider({ children }: FirebaseClientProviderProps
   });
 
   useEffect(() => {
-    // Inicialización segura solo en el cliente
+    setMounted(true);
     const firebaseServices = initializeFirebase();
     setServices({
       firebaseApp: firebaseServices.firebaseApp,
@@ -31,6 +32,8 @@ export function FirebaseClientProvider({ children }: FirebaseClientProviderProps
       firestore: firebaseServices.firestore,
     });
   }, []);
+
+  if (!mounted) return null;
 
   return (
     <FirebaseProvider
