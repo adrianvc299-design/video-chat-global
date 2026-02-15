@@ -1,6 +1,8 @@
+'use client';
+
 import dynamic from 'next/dynamic';
 
-// Forzamos que el motor de RanTok se cargue solo en el cliente
+// En Next.js 15, ssr: false requiere que el componente sea 'use client'
 const RanTokEngine = dynamic(() => import('@/components/video-chat/ran-tok-engine'), {
   ssr: false,
   loading: () => (
