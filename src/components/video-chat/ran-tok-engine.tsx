@@ -10,6 +10,7 @@ import {
   Loader2,
   User,
   Wifi,
+  Users,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import Image from 'next/image';
@@ -42,6 +43,7 @@ export default function RanTokEngine() {
   const [activeMatch, setActiveMatch] = useState<{roomId: string, otherUserId?: string} | null>(null);
   const [isSearching, setIsSearching] = useState(false);
   const [isOnline, setIsOnline] = useState(true);
+  const [onlineCount, setOnlineCount] = useState(0);
   
   const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
   const [isOtherUserProfileOpen, setIsOtherUserProfileOpen] = useState(false);
@@ -91,7 +93,21 @@ export default function RanTokEngine() {
     forceNewSession();
   }, [auth]);
 
-  // 3. Acceso a cámara
+  // 3. Contador de usuarios reales (No fake)
+  useEffect(() => {
+    if (!firestore) return;
+    
+    const lobbyCollection = collection(firestore, 'available_users');
+    const unsubscribe = onSnapshot(lobbyCollection, (snapshot) => {
+      // Contamos los documentos reales en la colección de usuarios disponibles
+      setOnlineCount(snapshot.size);
+      console.log("[Stats] Usuarios reales en línea:", snapshot.size);
+    });
+
+    return () => unsubscribe();
+  }, [firestore]);
+
+  // 4. Acceso a cámara
   useEffect(() => {
     if (!hasStarted) return;
     navigator.mediaDevices.getUserMedia({ video: true, audio: true })
@@ -104,7 +120,7 @@ export default function RanTokEngine() {
       });
   }, [hasStarted, toast]);
 
-  // 4. Lógica de Lobby y Matchmaking (Solo tras Auth y Inicio)
+  // 5. Lógica de Lobby y Matchmaking (Solo tras Auth y Inicio)
   useEffect(() => {
     // CRÍTICO: No iniciar nada si no hay usuario autenticado o no ha pulsado comenzar
     if (!hasStarted || !user || !firestore || activeMatch || !isOnline) {
@@ -239,9 +255,9 @@ export default function RanTokEngine() {
             </span>
           </div>
           <div className="bg-white/5 backdrop-blur-xl border border-white/5 px-4 py-2 rounded-full flex items-center gap-2">
-            <div className={cn("h-2 w-2 rounded-full", user ? "bg-primary animate-pulse" : "bg-white/20")} />
+            <Users className="h-3 w-3 text-primary" />
             <span className="text-[10px] font-bold text-white uppercase tracking-widest">
-              {user ? 'Sesión Nueva Lista' : 'Iniciando Identidad...'}
+              {onlineCount} PERSONAS EN LÍNEA
             </span>
           </div>
         </div>
@@ -299,6 +315,11 @@ export default function RanTokEngine() {
             <div className="flex flex-col items-center gap-8 z-10 text-center">
                <Loader2 className="h-14 w-14 text-primary animate-spin" />
                <p className="text-white/40 font-black uppercase tracking-[0.5em] text-[10px]">Buscando...</p>
+               <div className="px-4 py-2 bg-white/5 rounded-full border border-white/5">
+                 <span className="text-[10px] font-bold text-white/40 uppercase tracking-widest">
+                   Hay {onlineCount} personas esperando
+                 </span>
+               </div>
             </div>
             
             <div className="absolute top-10 left-10 w-44 h-64 rounded-[2.5rem] overflow-hidden border border-white/10 z-40 bg-black shadow-2xl">
