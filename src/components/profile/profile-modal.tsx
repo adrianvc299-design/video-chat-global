@@ -2,15 +2,16 @@
 "use client";
 
 import React, { useState, useEffect } from 'react';
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Label } from '@/components/ui/label';
 import { useFirebase } from '@/firebase';
 import { doc, getDoc, setDoc } from 'firebase/firestore';
-import { Camera, Image as ImageIcon, Plus, Trash2, User as UserIcon } from 'lucide-react';
+import { Camera, Plus, Trash2, User, ImageIcon } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
+import { Avatar, AvatarImage, AvatarFallback } from '@/components/ui/avatar';
 
 interface ProfileModalProps {
   isOpen: boolean;
@@ -54,11 +55,7 @@ export function ProfileModal({ isOpen, onClose, userId }: ProfileModalProps) {
 
   const handleSave = async () => {
     if (!firestore || !userId) return;
-    if (!profile.username.trim()) {
-      toast({ title: "Error", description: "El nombre de usuario es obligatorio.", variant: "destructive" });
-      return;
-    }
-
+    
     setLoading(true);
     try {
       await setDoc(doc(firestore, 'users', userId), {
@@ -66,7 +63,7 @@ export function ProfileModal({ isOpen, onClose, userId }: ProfileModalProps) {
         id: userId,
         updatedAt: new Date()
       }, { merge: true });
-      toast({ title: "Perfil Guardado", description: "Tu perfil real ha sido actualizado." });
+      toast({ title: "Perfil actualizado", description: "Tus cambios se han guardado correctamente." });
       onClose();
     } catch (error) {
       toast({ title: "Error", description: "No se pudo guardar el perfil.", variant: "destructive" });
@@ -88,87 +85,103 @@ export function ProfileModal({ isOpen, onClose, userId }: ProfileModalProps) {
 
   return (
     <Dialog open={isOpen} onOpenChange={onClose}>
-      <DialogContent className="max-w-md w-[95%] rounded-[2rem] safe-blur bg-slate-900/95 border-white/10 text-white overflow-hidden p-0">
-        <div className="p-8 space-y-6 max-h-[80vh] overflow-y-auto custom-scrollbar">
-          <DialogHeader>
-            <DialogTitle className="text-2xl font-black italic uppercase tracking-tighter flex items-center gap-3">
-              <UserIcon className="h-6 w-6 text-primary" /> Mi Perfil RanTok
-            </DialogTitle>
-            <DialogDescription className="text-white/40 font-bold uppercase text-[10px] tracking-widest">
-              Configura tu identidad real para otros humanos
-            </DialogDescription>
+      <DialogContent className="max-w-md w-[95%] rounded-[2rem] bg-slate-900 border-white/5 text-white overflow-hidden p-0 shadow-2xl">
+        <div className="p-8 space-y-8 max-h-[85vh] overflow-y-auto scrollbar-hide">
+          <DialogHeader className="text-center">
+            <DialogTitle className="text-xl font-bold tracking-tight">Mi Perfil</DialogTitle>
           </DialogHeader>
 
-          <div className="space-y-4">
-            <div className="space-y-2">
-              <Label className="text-[10px] font-black uppercase tracking-widest text-white/60">Nombre de Usuario</Label>
+          {/* Avatar Section */}
+          <div className="flex flex-col items-center gap-4">
+            <div className="relative group">
+              <Avatar className="h-24 w-24 border-2 border-primary/20 p-1 bg-white/5">
+                <AvatarImage src={profile.avatar} className="object-cover rounded-full" />
+                <AvatarFallback className="bg-white/5">
+                  <User className="h-10 w-10 text-white/20" />
+                </AvatarFallback>
+              </Avatar>
+            </div>
+            <div className="w-full space-y-2">
+              <Label className="text-[10px] font-bold uppercase tracking-widest text-white/40 ml-1">URL de Foto de Perfil</Label>
               <Input
-                placeholder="Tu apodo real..."
+                placeholder="https://..."
+                value={profile.avatar}
+                onChange={e => setProfile(prev => ({ ...prev, avatar: e.target.value }))}
+                className="bg-white/5 border-white/5 rounded-xl h-11 text-sm focus:ring-primary/50"
+              />
+            </div>
+          </div>
+
+          {/* Info Section */}
+          <div className="space-y-6">
+            <div className="space-y-2">
+              <Label className="text-[10px] font-bold uppercase tracking-widest text-white/40 ml-1">Nombre o Alias</Label>
+              <Input
+                placeholder="¿Cómo quieres que te llamen?"
                 value={profile.username}
                 onChange={e => setProfile(prev => ({ ...prev, username: e.target.value }))}
-                className="bg-white/5 border-white/10 rounded-xl h-12"
+                className="bg-white/5 border-white/5 rounded-xl h-11 text-sm focus:ring-primary/50"
               />
             </div>
 
             <div className="space-y-2">
-              <Label className="text-[10px] font-black uppercase tracking-widest text-white/60">Biografía</Label>
+              <Label className="text-[10px] font-bold uppercase tracking-widest text-white/40 ml-1">Sobre mí</Label>
               <Textarea
-                placeholder="Cuéntale al mundo quién eres..."
+                placeholder="Cuéntales algo interesante..."
                 value={profile.bio}
                 onChange={e => setProfile(prev => ({ ...prev, bio: e.target.value }))}
-                className="bg-white/5 border-white/10 rounded-xl min-h-[100px]"
+                className="bg-white/5 border-white/5 rounded-xl min-h-[80px] text-sm resize-none focus:ring-primary/50"
               />
             </div>
 
-            <div className="space-y-2">
-              <Label className="text-[10px] font-black uppercase tracking-widest text-white/60">URL del Avatar (Opcional)</Label>
-              <div className="flex gap-2">
-                <Input
-                  placeholder="https://ejemplo.com/mi-foto.jpg"
-                  value={profile.avatar}
-                  onChange={e => setProfile(prev => ({ ...prev, avatar: e.target.value }))}
-                  className="bg-white/5 border-white/10 rounded-xl h-12"
-                />
-              </div>
-            </div>
-
+            {/* Gallery Section */}
             <div className="space-y-4">
-              <Label className="text-[10px] font-black uppercase tracking-widest text-white/60">Mi Galería de Fotos</Label>
+              <div className="flex items-center justify-between">
+                <Label className="text-[10px] font-bold uppercase tracking-widest text-white/40 ml-1">Galería de Fotos</Label>
+                <span className="text-[10px] text-white/20">{profile.gallery.length} fotos</span>
+              </div>
+              
               <div className="flex gap-2">
                 <Input
-                  placeholder="URL de foto para tu galería..."
+                  placeholder="Pegar URL de imagen..."
                   value={newImageUrl}
                   onChange={e => setNewImageUrl(e.target.value)}
-                  className="bg-white/5 border-white/10 rounded-xl h-12"
+                  className="bg-white/5 border-white/5 rounded-xl h-11 text-sm"
                 />
-                <Button onClick={addGalleryImage} size="icon" className="h-12 w-12 rounded-xl bg-primary">
-                  <Plus className="h-6 w-6" />
+                <Button onClick={addGalleryImage} size="icon" className="h-11 w-11 rounded-xl bg-primary/20 text-primary hover:bg-primary/30 shrink-0">
+                  <Plus className="h-5 w-5" />
                 </Button>
               </div>
 
               <div className="grid grid-cols-3 gap-2 mt-4">
                 {profile.gallery.map((url, index) => (
-                  <div key={index} className="relative group aspect-square rounded-xl overflow-hidden bg-white/5 border border-white/10">
-                    <img src={url} alt={`Gallery ${index}`} className="w-full h-full object-cover" />
+                  <div key={index} className="relative group aspect-square rounded-xl overflow-hidden bg-white/5">
+                    <img src={url} alt="" className="w-full h-full object-cover" />
                     <button
                       onClick={() => removeGalleryImage(url)}
                       className="absolute inset-0 bg-black/60 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity"
                     >
-                      <Trash2 className="h-5 w-5 text-red-500" />
+                      <Trash2 className="h-4 w-4 text-white" />
                     </button>
                   </div>
                 ))}
+                {profile.gallery.length === 0 && (
+                  <div className="col-span-3 py-8 flex flex-col items-center justify-center border-2 border-dashed border-white/5 rounded-2xl text-white/10">
+                    <ImageIcon className="h-8 w-8 mb-2" />
+                    <span className="text-[10px] font-bold uppercase tracking-widest">Tu galería está vacía</span>
+                  </div>
+                )}
               </div>
             </div>
           </div>
         </div>
 
-        <div className="p-6 bg-white/5 border-t border-white/10 flex gap-4">
-          <Button variant="ghost" onClick={onClose} className="flex-1 rounded-xl text-[10px] font-black uppercase tracking-widest text-white/40 hover:bg-white/5">
-            Cancelar
+        <div className="p-6 bg-white/[0.02] border-t border-white/5 flex gap-3">
+          <Button variant="ghost" onClick={onClose} className="flex-1 rounded-xl h-12 text-[10px] font-bold uppercase tracking-widest text-white/40 hover:bg-white/5">
+            Cerrar
           </Button>
-          <Button onClick={handleSave} disabled={loading} className="flex-1 rounded-xl bg-primary h-12 font-black uppercase tracking-widest italic">
-            {loading ? 'Guardando...' : 'Guardar Perfil'}
+          <Button onClick={handleSave} disabled={loading} className="flex-1 rounded-xl bg-primary h-12 text-[10px] font-bold uppercase tracking-widest">
+            {loading ? 'Guardando...' : 'Guardar cambios'}
           </Button>
         </div>
       </DialogContent>

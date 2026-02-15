@@ -4,18 +4,16 @@
 import React from 'react';
 import { Button } from '@/components/ui/button';
 import { 
-  Flag, 
   Mic, 
   MicOff, 
   PhoneOff, 
-  RefreshCw, 
   User, 
   Globe, 
-  ShieldCheck, 
   Settings,
   Heart,
   SkipForward,
-  Eye
+  Eye,
+  Camera
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import {
@@ -49,7 +47,6 @@ export function VideoControls({
   onOpenProfile,
   onShowOtherProfile,
   hasOtherProfile,
-  onReport
 }: VideoControlsProps) {
   return (
     <div className="absolute inset-0 pointer-events-none flex flex-col justify-between p-8">
@@ -60,24 +57,24 @@ export function VideoControls({
           size="sm"
           onClick={onToggleGlobal}
           className={cn(
-            "rounded-full px-6 h-12 gap-3 transition-all duration-500 safe-blur border border-white/10 shadow-2xl",
-            isGlobal ? "bg-blue-600 text-white shadow-blue-600/40" : "bg-white/10 text-white hover:bg-white/20"
+            "rounded-full px-6 h-12 gap-3 transition-all duration-500 bg-white/5 text-white/60 border border-white/5 shadow-2xl backdrop-blur-md",
+            isGlobal ? "bg-primary/20 text-primary border-primary/20" : ""
           )}
         >
           <Globe className="h-4 w-4" />
-          <span className="text-[10px] font-black uppercase tracking-[0.2em]">{isGlobal ? 'RED GLOBAL' : 'RANTOK SERVER'}</span>
+          <span className="text-[9px] font-bold uppercase tracking-widest">{isGlobal ? 'Global' : 'Local'}</span>
         </Button>
         
-        <div className="flex gap-4">
+        <div className="flex gap-3">
           {hasOtherProfile && (
             <Button
               variant="ghost"
               size="sm"
               onClick={onShowOtherProfile}
-              className="rounded-full px-6 h-12 gap-3 safe-blur bg-primary text-white border border-white/10 shadow-2xl hover:bg-primary/90"
+              className="rounded-full px-6 h-12 gap-3 bg-white/10 text-white border border-white/5 shadow-2xl backdrop-blur-md hover:bg-white/20"
             >
-              <Eye className="h-4 w-4" />
-              <span className="text-[10px] font-black uppercase tracking-[0.2em]">Ver Perfil Real</span>
+              <Eye className="h-4 w-4 text-primary" />
+              <span className="text-[9px] font-bold uppercase tracking-widest">Ver perfil</span>
             </Button>
           )}
 
@@ -86,26 +83,23 @@ export function VideoControls({
               <Button
                 variant="ghost"
                 size="icon"
-                className="rounded-full bg-white/10 safe-blur text-white border border-white/10 h-12 w-12 hover:bg-white/20 shadow-2xl transition-all"
+                className="rounded-full bg-white/5 text-white/40 border border-white/5 h-12 w-12 hover:bg-white/10 shadow-2xl backdrop-blur-md"
               >
-                <Settings className="h-6 w-6" />
+                <Settings className="h-5 w-5" />
               </Button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-64 rounded-[2rem] p-4 safe-blur bg-slate-900/90 border-white/10 mt-3 shadow-2xl">
-              <DropdownMenuItem onClick={onOpenProfile} className="rounded-2xl gap-3 h-14 cursor-pointer font-bold uppercase text-[10px] tracking-widest hover:bg-white/10 text-white">
-                <User className="h-5 w-5 text-blue-500" />
-                <span>Mi Perfil RanTok</span>
+            <DropdownMenuContent align="end" className="w-56 rounded-[1.5rem] p-3 bg-slate-900/95 border-white/5 mt-3 shadow-2xl backdrop-blur-xl">
+              <DropdownMenuItem onClick={onOpenProfile} className="rounded-xl gap-3 h-12 cursor-pointer font-bold uppercase text-[9px] tracking-widest text-white/60 hover:text-white">
+                <User className="h-4 w-4" />
+                <span>Mi Perfil</span>
               </DropdownMenuItem>
-              <DropdownMenuItem className="rounded-2xl gap-3 h-14 cursor-pointer font-bold uppercase text-[10px] tracking-widest hover:bg-white/10 text-white">
-                <RefreshCw className="h-5 w-5 text-green-500" />
-                <span>Cambiar Cámara</span>
+              <DropdownMenuItem className="rounded-xl gap-3 h-12 cursor-pointer font-bold uppercase text-[9px] tracking-widest text-white/60 hover:text-white">
+                <Camera className="h-4 w-4" />
+                <span>Cámara</span>
               </DropdownMenuItem>
               <DropdownMenuSeparator className="bg-white/5 my-2" />
-              <DropdownMenuItem asChild className="rounded-2xl gap-3 h-14 cursor-pointer text-white/30 hover:text-white font-bold uppercase text-[10px] tracking-widest">
-                <a href="/admin">
-                  <ShieldCheck className="h-5 w-5" />
-                  <span>Modo Supervisor</span>
-                </a>
+              <DropdownMenuItem asChild className="rounded-xl gap-3 h-12 cursor-pointer text-white/20 hover:text-white/40 font-bold uppercase text-[9px] tracking-widest">
+                <a href="/admin">Panel Admin</a>
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
@@ -113,48 +107,43 @@ export function VideoControls({
       </div>
 
       {/* Controles Inferiores */}
-      <div className="flex flex-col items-center gap-10 pointer-events-auto pb-12">
-        <div className="flex items-center gap-6">
+      <div className="flex flex-col items-center gap-8 pointer-events-auto pb-8">
+        <div className="flex items-center gap-5">
            <Button
             variant="ghost"
             size="icon"
             onClick={onToggleMute}
             className={cn(
-              "rounded-full h-16 w-16 safe-blur transition-all border border-white/10 shadow-2xl",
-              isMuted ? "bg-red-500/20 text-red-500 border-red-500/30" : "bg-white/10 text-white hover:bg-white/20"
+              "rounded-full h-16 w-16 bg-white/5 border border-white/5 shadow-2xl backdrop-blur-md transition-all",
+              isMuted ? "text-red-500 bg-red-500/10 border-red-500/20" : "text-white/40 hover:text-white"
             )}
           >
-            {isMuted ? <MicOff className="h-7 w-7" /> : <Mic className="h-7 w-7" />}
+            {isMuted ? <MicOff className="h-6 w-6" /> : <Mic className="h-6 w-6" />}
           </Button>
 
           <Button
             variant="destructive"
             size="icon"
-            className="rounded-full h-24 w-24 bg-red-600 hover:bg-red-500 shadow-[0_0_50px_rgba(220,38,38,0.5)] transition-all active:scale-90 border-4 border-white/20 group"
+            className="rounded-full h-24 w-24 bg-red-600 hover:bg-red-500 shadow-2xl transition-all active:scale-90 border-4 border-white/10 group"
             onClick={onNext}
           >
-            <PhoneOff className="h-10 w-10 group-hover:rotate-12 transition-transform" />
+            <PhoneOff className="h-9 w-9 group-hover:rotate-12 transition-transform" />
           </Button>
 
           <Button
             variant="ghost"
             size="icon"
             onClick={onLike}
-            className="rounded-full bg-white/10 safe-blur text-white h-16 w-16 border border-white/10 hover:bg-blue-600/30 hover:text-blue-400 transition-all shadow-2xl group"
+            className="rounded-full bg-white/5 text-white/40 h-16 w-16 border border-white/5 hover:text-primary transition-all shadow-2xl backdrop-blur-md group"
           >
-            <Heart className="h-8 w-8 group-active:scale-150 transition-transform fill-current text-blue-500" />
+            <Heart className="h-7 w-7 group-active:scale-125 transition-transform" />
           </Button>
         </div>
 
-        <div className="flex flex-col items-center gap-4">
-          <div className="flex items-center gap-2">
-            <div className="w-1.5 h-1.5 bg-white rounded-full animate-bounce [animation-delay:-0.3s]" />
-            <div className="w-1.5 h-1.5 bg-white/60 rounded-full animate-bounce [animation-delay:-0.15s]" />
-            <div className="w-1.5 h-1.5 bg-white/30 rounded-full animate-bounce" />
-          </div>
-          <div className="flex items-center gap-2 text-white/40">
+        <div className="flex flex-col items-center gap-3">
+          <div className="flex items-center gap-2 text-white/20">
              <SkipForward className="h-3 w-3" />
-             <span className="text-[10px] font-black tracking-[0.4em] uppercase">Siguiente para saltar</span>
+             <span className="text-[9px] font-bold tracking-[0.3em] uppercase">Desliza para saltar</span>
           </div>
         </div>
       </div>

@@ -13,7 +13,6 @@ import {
   Camera,
   Wifi,
   Server,
-  Users
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 
@@ -45,7 +44,6 @@ export default function RanTokEngine() {
   const [isSearching, setIsSearching] = useState(false);
   const [isOnline, setIsOnline] = useState(true);
   
-  // Estados de Perfil
   const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
   const [isOtherUserProfileOpen, setIsOtherUserProfileOpen] = useState(false);
   const [otherUserContent, setOtherUserContent] = useState<any>(null);
@@ -77,7 +75,7 @@ export default function RanTokEngine() {
         if (selfVideoRef.current) selfVideoRef.current.srcObject = stream;
       })
       .catch(() => {
-        toast({ variant: 'destructive', title: 'Cámara requerida', description: 'Por favor, activa tu cámara.' });
+        toast({ variant: 'destructive', title: 'Cámara requerida', description: 'Por favor, activa tu cámara en los ajustes del navegador.' });
       });
   }, [hasStarted, toast]);
 
@@ -111,7 +109,6 @@ export default function RanTokEngine() {
         const matchData = snapshot.docs[0].data();
         const otherId = matchData.users.find((id: string) => id !== myId);
         
-        // Cargar perfil del otro usuario
         if (otherId) {
           const userDoc = await getDoc(doc(firestore, 'users', otherId));
           if (userDoc.exists()) {
@@ -181,31 +178,25 @@ export default function RanTokEngine() {
     return (
       <div className="h-screen w-full bg-black flex flex-col items-center justify-center p-8 text-center relative overflow-hidden">
         <div className="absolute top-8 left-8 z-50 flex gap-4">
-          <div className="bg-black/40 backdrop-blur-xl border border-white/10 px-4 py-2 rounded-full flex items-center gap-2">
+          <div className="bg-white/5 backdrop-blur-xl border border-white/5 px-4 py-2 rounded-full flex items-center gap-2">
             <Wifi className={cn("h-3 w-3", isOnline ? "text-green-500" : "text-red-500")} />
-            <span className="text-[10px] font-black text-white/80 uppercase tracking-tighter">
-              {isOnline ? 'Internet OK' : 'Offline'}
-            </span>
-          </div>
-          <div className="bg-black/40 backdrop-blur-xl border border-white/10 px-4 py-2 rounded-full flex items-center gap-2">
-            <Server className={cn("h-3 w-3", areServicesAvailable ? "text-blue-500" : "text-yellow-500")} />
-            <span className="text-[10px] font-black text-white/80 uppercase tracking-tighter">
-              {areServicesAvailable ? 'Servidor RanTok OK' : 'Conectando...'}
+            <span className="text-[10px] font-bold text-white/40 uppercase tracking-tighter">
+              {isOnline ? 'Online' : 'Offline'}
             </span>
           </div>
         </div>
 
         <div className="relative z-10 flex flex-col items-center gap-12 max-w-sm w-full">
           <div className="relative">
-             <div className="w-56 h-56 rounded-full border border-white/10 bg-white/5 flex items-center justify-center backdrop-blur-3xl shadow-[0_0_100px_rgba(32,136,255,0.4)]">
-                <div className="absolute inset-0 border-2 border-primary/40 rounded-full animate-radar" />
-                <Camera className="h-28 w-28 text-primary" />
+             <div className="w-56 h-56 rounded-full border border-white/5 bg-white/[0.02] flex items-center justify-center backdrop-blur-3xl shadow-[0_0_80px_rgba(32,136,255,0.2)]">
+                <div className="absolute inset-0 border-2 border-primary/20 rounded-full animate-radar" />
+                <Camera className="h-24 w-24 text-primary" />
              </div>
           </div>
 
-          <div className="space-y-4">
-            <h1 className="text-9xl font-black italic tracking-tighter text-white">RanTok</h1>
-            <p className="text-primary font-black uppercase tracking-[0.4em] text-[11px] bg-primary/10 py-1.5 px-6 rounded-full inline-block">100% Real Humanos</p>
+          <div className="space-y-2">
+            <h1 className="text-8xl font-black italic tracking-tighter text-white">RanTok</h1>
+            <p className="text-white/20 font-bold uppercase tracking-[0.4em] text-[10px]">Conecta al instante</p>
           </div>
 
           <div className="grid grid-cols-3 gap-4 w-full">
@@ -214,12 +205,12 @@ export default function RanTokEngine() {
                 key={t}
                 onClick={() => setGenderFilter(t)}
                 className={cn(
-                  "flex flex-col items-center justify-center gap-3 h-28 rounded-[2.5rem] transition-all border duration-300",
-                  genderFilter === t ? "bg-primary border-primary/50 shadow-2xl scale-110 z-20" : "bg-white/5 border-white/10 text-white/40"
+                  "flex flex-col items-center justify-center gap-3 h-28 rounded-[2rem] transition-all border duration-300",
+                  genderFilter === t ? "bg-primary border-primary shadow-xl scale-105 z-20" : "bg-white/5 border-white/5 text-white/20"
                 )}
               >
-                <User className={cn("h-7 w-7", genderFilter === t ? "text-white" : "text-white/40")} />
-                <span className="text-[10px] font-black uppercase tracking-widest">{t === 'all' ? 'TODOS' : t === 'male' ? 'CHICOS' : 'CHICAS'}</span>
+                <User className={cn("h-6 w-6", genderFilter === t ? "text-white" : "text-white/20")} />
+                <span className="text-[9px] font-bold uppercase tracking-widest">{t === 'all' ? 'Todos' : t === 'male' ? 'Chicos' : 'Chicas'}</span>
               </button>
             ))}
           </div>
@@ -227,26 +218,21 @@ export default function RanTokEngine() {
           <div className="flex flex-col gap-4 w-full">
             <Button 
               size="lg" 
-              className="w-full h-24 rounded-[3rem] text-3xl font-black bg-primary hover:bg-primary/90 shadow-[0_20px_50px_rgba(32,136,255,0.4)] italic uppercase"
+              className="w-full h-24 rounded-[2.5rem] text-2xl font-black bg-primary hover:bg-primary/90 shadow-2xl italic uppercase"
               onClick={() => setHasStarted(true)}
               disabled={!isOnline || !areServicesAvailable}
             >
-              COMENZAR AHORA
+              Comenzar
             </Button>
             
             <Button 
-              variant="outline"
+              variant="ghost"
               size="lg"
               onClick={() => setIsProfileModalOpen(true)}
-              className="w-full h-16 rounded-2xl border-white/10 bg-white/5 text-white/60 font-black uppercase tracking-widest text-[10px] hover:bg-white/10"
+              className="w-full h-14 rounded-2xl bg-white/5 text-white/60 font-bold uppercase tracking-widest text-[10px] hover:bg-white/10"
             >
-              <User className="mr-2 h-4 w-4" /> Configurar Mi Perfil Real
+              <User className="mr-2 h-4 w-4" /> Mi Perfil
             </Button>
-          </div>
-
-          <div className="flex items-center gap-3 text-white/30">
-             <Users className="h-4 w-4" />
-             <span className="text-[10px] font-black uppercase tracking-[0.3em]">CERO BOTS - SOLO PERSONAS REALES</span>
           </div>
         </div>
 
@@ -269,14 +255,11 @@ export default function RanTokEngine() {
         ) : (
           <div className="relative w-full h-full flex items-center justify-center bg-[#050812]">
             <div className="flex flex-col items-center gap-8 z-10 p-10 text-center">
-               <Loader2 className="h-16 w-16 text-primary animate-spin" />
-               <div className="space-y-2">
-                 <p className="text-white font-black uppercase tracking-[0.5em] text-[11px]">Buscando a otra persona...</p>
-                 <p className="text-white/20 text-[9px] uppercase tracking-widest font-bold">100% REAL - ESPERANDO A UN HUMANO</p>
-               </div>
+               <Loader2 className="h-12 w-12 text-primary animate-spin" />
+               <p className="text-white/40 font-bold uppercase tracking-[0.5em] text-[10px]">Buscando a alguien nuevo...</p>
             </div>
             
-            <div className="absolute top-10 left-10 w-48 h-72 rounded-[3rem] overflow-hidden border-2 border-white/20 z-40 bg-black shadow-2xl">
+            <div className="absolute top-10 left-10 w-44 h-64 rounded-[2.5rem] overflow-hidden border border-white/10 z-40 bg-black shadow-2xl">
               <video ref={selfVideoRef} className="w-full h-full object-cover -scale-x-100" autoPlay muted playsInline />
             </div>
           </div>
@@ -285,7 +268,7 @@ export default function RanTokEngine() {
 
       <VideoControls
         onNext={handleNextUser}
-        onLike={() => toast({ title: "¡Corazón enviado!", description: "Has enviado un corazón real." })}
+        onLike={() => toast({ title: "¡Te gusta!", description: "Has enviado un corazón." })}
         onToggleMute={() => setIsMuted(!isMuted)}
         isMuted={isMuted}
         onToggleGlobal={() => setIsGlobal(!isGlobal)}
@@ -294,7 +277,7 @@ export default function RanTokEngine() {
         onShowOtherProfile={() => otherUserContent && setIsOtherUserProfileOpen(true)}
         hasOtherProfile={!!otherUserContent}
         onReport={() => {
-           toast({ title: "Reporte Enviado", description: "Enviado a moderación humana.", variant: "destructive" });
+           toast({ title: "Reporte Enviado", description: "El contenido será revisado.", variant: "destructive" });
            handleNextUser();
         }}
       />
@@ -306,7 +289,7 @@ export default function RanTokEngine() {
           isOpen={isOtherUserProfileOpen} 
           onClose={() => setIsOtherUserProfileOpen(false)} 
           user={{
-            name: otherUserContent.username || 'Usuario RanTok',
+            name: otherUserContent.username || 'Usuario',
             bio: otherUserContent.bio || 'Sin biografía.',
             avatar: otherUserContent.avatar || 'https://picsum.photos/seed/ran/200/200',
             gallery: otherUserContent.gallery || [],
