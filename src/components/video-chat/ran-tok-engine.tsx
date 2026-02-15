@@ -10,7 +10,6 @@ import { cn } from '@/lib/utils';
 import { 
   Loader2,
   User,
-  Camera,
   Wifi,
   Video,
 } from 'lucide-react';
@@ -93,6 +92,7 @@ export default function RanTokEngine() {
     const myId = user.uid;
     const lobbyRef = doc(firestore, 'available_users', myId);
 
+    // Heartbeat para indicar presencia en el lobby
     const heartbeat = setInterval(() => {
       setDoc(lobbyRef, {
         uid: myId,
@@ -102,6 +102,7 @@ export default function RanTokEngine() {
       }, { merge: true });
     }, 5000);
 
+    // Escuchar si alguien me ha emparejado
     const qMatches = query(
       collection(firestore, 'matches'),
       where('users', 'array-contains', myId),
@@ -127,6 +128,7 @@ export default function RanTokEngine() {
       }
     });
 
+    // Escáner de matching activo (Sólo el UID menor crea la sala para evitar duplicados)
     const matchingScanner = setInterval(async () => {
       if (activeMatch) return;
 
@@ -147,6 +149,7 @@ export default function RanTokEngine() {
         
         if (candidates.length > 0) {
           const targetId = candidates[0].id;
+          // Determinismo: el ID menor crea la entrada de match
           if (myId < targetId) {
             const roomId = `room_${[myId, targetId].sort().join('_')}`;
             await setDoc(doc(firestore, 'matches', roomId), {
@@ -154,6 +157,7 @@ export default function RanTokEngine() {
               roomId,
               createdAt: serverTimestamp()
             });
+            // Marcamos como ocupados para que otros no nos vean
             await updateDoc(doc(firestore, 'available_users', myId), { status: 'busy' });
             await updateDoc(doc(firestore, 'available_users', targetId), { status: 'busy' });
           }
@@ -181,7 +185,7 @@ export default function RanTokEngine() {
   if (!hasStarted) {
     return (
       <div className="h-screen w-full bg-black flex flex-col items-center justify-center p-8 text-center relative overflow-hidden">
-        {/* Background Image Layer */}
+        {/* Background Layer */}
         {bgImage && (
           <div className="absolute inset-0 z-0">
             <Image 
@@ -196,11 +200,18 @@ export default function RanTokEngine() {
           </div>
         )}
 
+        {/* Status Indicators */}
         <div className="absolute top-8 left-8 z-50 flex gap-4">
           <div className="bg-white/5 backdrop-blur-xl border border-white/5 px-4 py-2 rounded-full flex items-center gap-2">
             <Wifi className={cn("h-3 w-3", isOnline ? "text-green-500" : "text-red-500")} />
             <span className="text-[10px] font-bold text-white uppercase tracking-tighter">
-              {isOnline ? 'Online' : 'Offline'}
+              {isOnline ? 'Internet OK' : 'Offline'}
+            </span>
+          </div>
+          <div className="bg-white/5 backdrop-blur-xl border border-white/5 px-4 py-2 rounded-full flex items-center gap-2">
+            <Loader2 className={cn("h-3 w-3", areServicesAvailable ? "text-primary" : "text-white/20 animate-spin")} />
+            <span className="text-[10px] font-bold text-white uppercase tracking-tighter">
+              {areServicesAvailable ? 'Servidor RanTok OK' : 'Conectando...'}
             </span>
           </div>
         </div>
@@ -215,7 +226,7 @@ export default function RanTokEngine() {
 
           <div className="space-y-1">
             <h1 className="text-7xl font-black italic tracking-tighter text-white drop-shadow-2xl">RanTok</h1>
-            <p className="text-white/60 font-bold uppercase tracking-[0.3em] text-[10px]">Conecta al instante</p>
+            <p className="text-white/60 font-bold uppercase tracking-[0.3em] text-[10px]">Video Chat Real</p>
           </div>
 
           <div className="grid grid-cols-3 gap-4 w-full">
@@ -241,7 +252,7 @@ export default function RanTokEngine() {
               onClick={() => setHasStarted(true)}
               disabled={!isOnline || !areServicesAvailable}
             >
-              Comenzar
+              Comenzar Ahora
             </Button>
             
             <Button 
@@ -278,6 +289,7 @@ export default function RanTokEngine() {
                <p className="text-white/40 font-bold uppercase tracking-[0.5em] text-[10px]">Buscando a alguien nuevo...</p>
             </div>
             
+            {/* Self View Floating Bubble */}
             <div className="absolute top-10 left-10 w-44 h-64 rounded-[2.5rem] overflow-hidden border border-white/10 z-40 bg-black shadow-2xl">
               <video ref={selfVideoRef} className="w-full h-full object-cover -scale-x-100" autoPlay muted playsInline />
             </div>

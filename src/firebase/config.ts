@@ -1,3 +1,5 @@
+
+'use client';
 /**
  * Configuración de Firebase. 
  * ASEGÚRATE de que estos valores coincidan con los de tu consola de Firebase.

@@ -3,7 +3,11 @@
 
 import dynamic from 'next/dynamic';
 
-// En Next.js 15, ssr: false requiere que el componente sea 'use client'
+/**
+ * En Next.js 15, ssr: false requiere que el componente sea 'use client'
+ * Movemos la carga dinámica aquí para asegurar que el motor de video
+ * solo se inicialice en el navegador.
+ */
 const RanTokEngine = dynamic(() => import('@/components/video-chat/ran-tok-engine'), {
   ssr: false,
   loading: () => (

@@ -1,3 +1,4 @@
+
 /**
  * Configuración de servidores STUN/TURN de alta disponibilidad para WebRTC.
  * Estos servidores permiten que los dispositivos se encuentren a través de NAT y Firewalls.
