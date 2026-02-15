@@ -7,7 +7,7 @@ import { getFirestore, Firestore } from 'firebase/firestore';
 
 /**
  * Inicialización defensiva centralizada.
- * Garantiza que Firebase solo se inicialice en el cliente.
+ * Garantiza que Firebase solo se inicialice en el cliente y de forma segura.
  */
 export function initializeFirebase() {
   if (typeof window === 'undefined') {
@@ -22,12 +22,16 @@ export function initializeFirebase() {
       app = getApp();
     }
     
+    const auth = getAuth(app);
+    const firestore = getFirestore(app);
+
     return {
       firebaseApp: app,
-      auth: getAuth(app),
-      firestore: getFirestore(app)
+      auth,
+      firestore
     };
   } catch (error) {
+    console.error('Error initializing Firebase:', error);
     return { firebaseApp: null, auth: null, firestore: null };
   }
 }
