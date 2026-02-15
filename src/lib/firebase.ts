@@ -1,7 +1,6 @@
 'use client';
 /**
- * Redirección de servicios de Firebase para asegurar estabilidad en el cliente.
- * Se utiliza el inicializador centralizado para evitar errores 500.
+ * Acceso seguro a los servicios de Firebase para evitar errores SSR.
  */
 import { initializeFirebase } from '@/firebase';
 

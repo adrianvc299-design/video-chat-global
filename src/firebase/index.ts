@@ -6,8 +6,8 @@ import { getAuth, Auth } from 'firebase/auth';
 import { getFirestore, Firestore } from 'firebase/firestore';
 
 /**
- * Inicialización defensiva de Firebase exclusiva para el cliente.
- * Evita errores 500 en Next.js 15 al no ejecutarse en el servidor.
+ * Inicialización defensiva para Next.js 15.
+ * Garantiza que Firebase solo se inicialice en el cliente.
  */
 export function initializeFirebase() {
   if (typeof window === 'undefined') {
@@ -31,7 +31,6 @@ export function initializeFirebase() {
       firestore
     };
   } catch (error) {
-    console.error('Firebase initialization error:', error);
     return { firebaseApp: null, auth: null, firestore: null };
   }
 }
@@ -43,4 +42,3 @@ export * from './non-blocking-updates';
 export * from './non-blocking-login';
 export * from './errors';
 export * from './error-emitter';
-export * from './auth/use-user';

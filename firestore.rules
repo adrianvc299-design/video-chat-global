@@ -1,8 +1,7 @@
-
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Permitir acceso total para desarrollo y matching instantáneo entre dispositivos
+    // Permitir acceso total para desarrollo y matching instantáneo
     match /{document=**} {
       allow read, write: if true;
     }
