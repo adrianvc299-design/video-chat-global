@@ -1,4 +1,3 @@
-
 'use client';
 
 import { firebaseConfig } from './config';
@@ -6,20 +5,17 @@ import { initializeApp, getApps, getApp, FirebaseApp } from 'firebase/app';
 import { getAuth, Auth } from 'firebase/auth';
 import { getFirestore, Firestore } from 'firebase/firestore';
 
-let app: FirebaseApp;
-let auth: Auth;
-let firestore: Firestore;
+let app: FirebaseApp | undefined;
+let auth: Auth | undefined;
+let firestore: Firestore | undefined;
 
 /**
- * Inicialización segura para Next.js 15.
+ * Inicialización robusta para Next.js 15.
+ * Garantiza que solo se ejecute en el cliente para evitar Errores 500 en Vercel.
  */
 export function initializeFirebase() {
   if (typeof window === 'undefined') {
-    return {
-      firebaseApp: null,
-      auth: null,
-      firestore: null
-    };
+    return { firebaseApp: null, auth: null, firestore: null };
   }
 
   try {
@@ -38,11 +34,7 @@ export function initializeFirebase() {
       firestore
     };
   } catch (error) {
-    return {
-      firebaseApp: null,
-      auth: null,
-      firestore: null
-    };
+    return { firebaseApp: null, auth: null, firestore: null };
   }
 }
 
