@@ -1,3 +1,4 @@
+
 "use client";
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';
@@ -53,9 +54,12 @@ export default function RanTokEngine() {
 
   const bgImage = PlaceHolderImages.find(img => img.id === 'app_bg')?.imageUrl;
 
-  // Monitor de conexión a Internet
+  // Monitor de conexión y Log de Proyecto
   useEffect(() => {
     if (typeof window === 'undefined') return;
+    
+    console.log("[Firebase] Project ID:", firestore?.app.options.projectId);
+    
     const updateStatus = () => {
       setIsOnline(navigator.onLine);
       console.log("[Network] Estado de red:", navigator.onLine ? "ONLINE" : "OFFLINE");
@@ -66,17 +70,15 @@ export default function RanTokEngine() {
       window.removeEventListener('online', updateStatus);
       window.removeEventListener('offline', updateStatus);
     };
-  }, []);
+  }, [firestore]);
 
-  // Login Anónimo con logs detallados
+  // Login Anónimo Centralizado
   useEffect(() => {
     if (!isUserLoading && !user && auth && isOnline) {
       console.log("[Auth] Intentando autenticación anónima...");
       signInAnonymously(auth)
-        .then((cred) => console.log("[Auth] Autenticación exitosa. UID:", cred.user.uid))
-        .catch((err) => console.error("[Auth] Error crítico de autenticación:", err));
-    } else if (user) {
-      console.log("[Auth] Usuario actual detectado:", user.uid);
+        .then((cred) => console.log("[Auth] Éxito. UID:", cred.user.uid))
+        .catch((err) => console.error("[Auth] Error 403 o de conexión:", err));
     }
   }, [isUserLoading, user, auth, isOnline]);
 
@@ -88,35 +90,38 @@ export default function RanTokEngine() {
         if (selfVideoRef.current) selfVideoRef.current.srcObject = stream;
       })
       .catch((err) => {
-        console.error("[Media] Error accediendo a cámara:", err);
-        toast({ variant: 'destructive', title: 'Cámara requerida', description: 'Por favor, activa tu cámara en los ajustes del navegador.' });
+        console.error("[Media] Error cámara:", err);
+        toast({ variant: 'destructive', title: 'Cámara requerida', description: 'Por favor, activa tu cámara en los ajustes.' });
       });
   }, [hasStarted, toast]);
 
   // Lógica de Lobby y Matchmaking Reactivo
   useEffect(() => {
+    // CRÍTICO: No hacer nada si no hay usuario autenticado o no ha pulsado comenzar
     if (!hasStarted || !user || !firestore || activeMatch || !isOnline) {
       setIsSearching(false);
       return;
     }
 
-    console.log("[Lobby] Entrando al lobby global. Buscando humanos...");
-    setIsSearching(true);
     const myId = user.uid;
+    console.log("[Lobby] Iniciando presencia para UID:", myId);
+    setIsSearching(true);
+    
     const lobbyRef = doc(firestore, 'available_users', myId);
 
-    // Heartbeat: Indicar que estoy disponible cada 5 segundos
+    // Heartbeat de Presencia
     const heartbeat = setInterval(() => {
-      console.log("[Lobby] Enviando heartbeat para:", myId);
       setDoc(lobbyRef, {
         uid: myId,
         gender: genderFilter,
         lastActive: serverTimestamp(),
         status: 'waiting'
-      }, { merge: true }).catch(err => console.error("[Lobby] Error escribiendo presencia:", err));
-    }, 5000);
+      }, { merge: true })
+      .then(() => console.log("[Lobby] Heartbeat enviado OK"))
+      .catch(err => console.error("[Lobby] Error 403 al escribir presencia:", err));
+    }, 4000);
 
-    // Escuchar si alguien me ha emparejado
+    // Escuchar Invitaciones de Match
     const qMatches = query(
       collection(firestore, 'matches'),
       where('users', 'array-contains', myId),
@@ -128,52 +133,44 @@ export default function RanTokEngine() {
         const matchData = snapshot.docs[0].data();
         const otherId = matchData.users.find((id: string) => id !== myId);
         
-        console.log("[Matchmaking] ¡Match detectado! Sala:", matchData.roomId, "Con:", otherId);
+        console.log("[Matchmaking] ¡Invitación recibida! Sala:", matchData.roomId, "Con:", otherId);
         
         if (otherId) {
-          try {
-            const userDoc = await getDoc(doc(firestore, 'users', otherId));
-            if (userDoc.exists()) {
-              setOtherUserContent(userDoc.data());
-            }
-          } catch (e) {
-            console.warn("[Matchmaking] No se pudo cargar el perfil del otro usuario");
-          }
+          getDoc(doc(firestore, 'users', otherId)).then(docSnap => {
+            if (docSnap.exists()) setOtherUserContent(docSnap.data());
+          });
         }
         
         setActiveMatch({ roomId: matchData.roomId, otherUserId: otherId });
         setIsSearching(false);
         clearInterval(heartbeat);
-        deleteDoc(lobbyRef).catch(() => {});
       }
-    });
+    }, (err) => console.error("[Matchmaking] Error escuchando matches:", err));
 
-    // Escáner de matching activo: Intentar emparejar con otros en el lobby
+    // Escáner Activo de Candidatos (Búsqueda de otros)
     const matchingScanner = setInterval(async () => {
       if (activeMatch) return;
 
-      console.log("[Matchmaking] Escaneando lobby en busca de candidatos...");
-      const thirtySecondsAgo = new Date(Date.now() - 30000);
+      console.log("[Matchmaking] Escaneando lobby...");
       const qLobby = query(
         collection(firestore, 'available_users'),
         where('status', '==', 'waiting'),
-        limit(10)
+        limit(5)
       );
 
       try {
         const snapshot = await getDocs(qLobby);
-        const candidates = snapshot.docs.filter(d => {
-          const data = d.data();
-          const lastActiveDate = data.lastActive?.toDate?.() || new Date(0);
-          return d.id !== myId && lastActiveDate >= thirtySecondsAgo;
-        });
+        const candidates = snapshot.docs.filter(d => d.id !== myId);
         
+        console.log("[Matchmaking] Candidatos detectados:", candidates.length);
+
         if (candidates.length > 0) {
           const targetId = candidates[0].id;
-          // Determinismo: Solo el ID menor crea el documento de match para evitar colisiones
+          
+          // Lógica Determinista: Solo el UID menor crea la sala para evitar duplicados
           if (myId < targetId) {
             const roomId = `room_${[myId, targetId].sort().join('_')}`;
-            console.log("[Matchmaking] Creando sala determinista:", roomId);
+            console.log("[Matchmaking] Creando sala compartida:", roomId);
             
             await setDoc(doc(firestore, 'matches', roomId), {
               users: [myId, targetId],
@@ -181,18 +178,18 @@ export default function RanTokEngine() {
               createdAt: serverTimestamp()
             });
 
-            // Actualizar estados a 'busy' para que otros no intenten emparejarnos
+            // Marcar ocupado para evitar que otros nos inviten
             updateDoc(doc(firestore, 'available_users', myId), { status: 'busy' }).catch(() => {});
             updateDoc(doc(firestore, 'available_users', targetId), { status: 'busy' }).catch(() => {});
           }
         }
       } catch (e) {
-        console.error("[Matchmaking] Error durante el escaneo del lobby:", e);
+        console.error("[Matchmaking] Error en escáner:", e);
       }
-    }, 4000);
+    }, 5000);
 
     return () => {
-      console.log("[Lobby] Saliendo del lobby");
+      console.log("[Lobby] Finalizando sesión de lobby");
       clearInterval(heartbeat);
       clearInterval(matchingScanner);
       unsubscribeMatch();
@@ -201,7 +198,7 @@ export default function RanTokEngine() {
   }, [hasStarted, user, firestore, activeMatch, genderFilter, isOnline]);
 
   const handleNextUser = useCallback(() => {
-    console.log("[Action] Saltando usuario actual...");
+    console.log("[Action] Siguiente usuario...");
     if (activeMatch && firestore) {
       deleteDoc(doc(firestore, 'matches', activeMatch.roomId)).catch(() => {});
     }
@@ -219,54 +216,47 @@ export default function RanTokEngine() {
               src={bgImage} 
               alt="RanTok Background" 
               fill 
-              className="object-cover opacity-50 grayscale-[0.3]"
+              className="object-cover opacity-50"
               priority
             />
-            <div className="absolute inset-0 bg-gradient-to-b from-black/80 via-black/30 to-black/90" />
+            <div className="absolute inset-0 bg-gradient-to-b from-black/80 via-black/20 to-black/90" />
           </div>
         )}
 
-        {/* Indicadores de Salud de la Aplicación */}
-        <div className="absolute top-8 left-8 z-50 flex gap-4">
+        {/* Indicadores de Salud Real */}
+        <div className="absolute top-8 left-8 z-50 flex flex-col gap-2">
           <div className="bg-white/5 backdrop-blur-xl border border-white/5 px-4 py-2 rounded-full flex items-center gap-2">
             <Wifi className={cn("h-3 w-3", isOnline ? "text-green-500" : "text-red-500")} />
-            <span className="text-[10px] font-bold text-white uppercase tracking-tighter">
-              {isOnline ? 'Internet OK' : 'Offline'}
+            <span className="text-[10px] font-bold text-white uppercase tracking-widest">
+              {isOnline ? 'Internet OK' : 'Sin Conexión'}
             </span>
           </div>
           <div className="bg-white/5 backdrop-blur-xl border border-white/5 px-4 py-2 rounded-full flex items-center gap-2">
-            <Loader2 className={cn("h-3 w-3", areServicesAvailable && user ? "text-primary" : "text-white/20 animate-spin")} />
-            <span className="text-[10px] font-bold text-white uppercase tracking-tighter">
-              {areServicesAvailable && user ? 'Servidor RanTok OK' : 'Conectando...'}
+            <div className={cn("h-2 w-2 rounded-full", user ? "bg-primary animate-pulse" : "bg-white/20")} />
+            <span className="text-[10px] font-bold text-white uppercase tracking-widest">
+              {user ? 'RanTok Listo' : 'Conectando Auth...'}
             </span>
           </div>
         </div>
 
-        <div className="relative z-10 flex flex-col items-center gap-10 max-w-sm w-full">
-          <div className="relative">
-             <div className="w-48 h-48 rounded-full border-4 border-white/10 bg-primary/10 flex items-center justify-center backdrop-blur-3xl shadow-[0_0_80px_rgba(32,136,255,0.3)]">
-                <div className="absolute inset-0 border-2 border-primary/40 rounded-full animate-radar" />
-                <Video className="h-20 w-20 text-white" />
-             </div>
+        <div className="relative z-10 flex flex-col items-center gap-12 max-w-sm w-full">
+          <div className="space-y-2">
+            <h1 className="text-8xl font-black italic tracking-tighter text-white">RanTok</h1>
+            <p className="text-white/40 font-bold uppercase tracking-[0.4em] text-[10px]">Video Chat Real</p>
           </div>
 
-          <div className="space-y-1">
-            <h1 className="text-7xl font-black italic tracking-tighter text-white drop-shadow-2xl">RanTok</h1>
-            <p className="text-white/60 font-bold uppercase tracking-[0.3em] text-[10px]">Video Chat Real</p>
-          </div>
-
-          <div className="grid grid-cols-3 gap-4 w-full">
+          <div className="grid grid-cols-3 gap-3 w-full">
             {(['all', 'male', 'female'] as const).map((t) => (
               <button 
                 key={t}
                 onClick={() => setGenderFilter(t)}
                 className={cn(
-                  "flex flex-col items-center justify-center gap-3 h-24 rounded-[2rem] transition-all border-2 duration-300 backdrop-blur-xl",
-                  genderFilter === t ? "bg-primary border-primary shadow-xl scale-105 z-20" : "bg-white/5 border-white/5 text-white/40"
+                  "flex flex-col items-center justify-center gap-3 h-24 rounded-[2.5rem] transition-all duration-500",
+                  genderFilter === t ? "bg-primary text-white shadow-[0_0_40px_rgba(32,136,255,0.4)]" : "bg-white/5 text-white/30 hover:bg-white/10"
                 )}
               >
-                <User className={cn("h-6 w-6", genderFilter === t ? "text-white" : "text-white/40")} />
-                <span className="text-[9px] font-bold uppercase tracking-widest">{t === 'all' ? 'Todos' : t === 'male' ? 'Chicos' : 'Chicas'}</span>
+                <User className="h-5 w-5" />
+                <span className="text-[9px] font-black uppercase tracking-widest">{t === 'all' ? 'Todos' : t === 'male' ? 'Chicos' : 'Chicas'}</span>
               </button>
             ))}
           </div>
@@ -274,24 +264,23 @@ export default function RanTokEngine() {
           <div className="flex flex-col gap-4 w-full">
             <Button 
               size="lg" 
-              className="w-full h-20 rounded-[2rem] text-2xl font-black bg-primary hover:bg-primary/90 shadow-2xl italic uppercase transform active:scale-95 transition-transform"
+              className="w-full h-24 rounded-[2.5rem] text-3xl font-black bg-primary hover:bg-primary/90 shadow-2xl italic transform active:scale-95 transition-all"
               onClick={() => {
                 if (user) {
                   setHasStarted(true);
                 } else {
-                  toast({ variant: 'destructive', title: 'Error de conexión', description: 'Esperando respuesta del servidor Firebase...' });
+                  toast({ variant: 'destructive', title: 'Espera un momento', description: 'Estamos conectando con el servidor de seguridad...' });
                 }
               }}
-              disabled={!isOnline || !areServicesAvailable || !user}
+              disabled={!isOnline || !user}
             >
-              Comenzar Ahora
+              COMENZAR
             </Button>
             
             <Button 
               variant="ghost"
-              size="lg"
               onClick={() => setIsProfileModalOpen(true)}
-              className="w-full h-14 rounded-2xl bg-white/10 text-white font-bold uppercase tracking-widest text-[10px] hover:bg-white/20 border border-white/5"
+              className="w-full h-14 rounded-2xl bg-white/5 text-white/60 font-bold uppercase tracking-widest text-[10px] border border-white/5 hover:bg-white/10"
             >
               <User className="mr-2 h-4 w-4" /> Mi Perfil
             </Button>
@@ -316,9 +305,9 @@ export default function RanTokEngine() {
           </div>
         ) : (
           <div className="relative w-full h-full flex items-center justify-center bg-[#050812]">
-            <div className="flex flex-col items-center gap-8 z-10 p-10 text-center">
-               <Loader2 className="h-12 w-12 text-primary animate-spin" />
-               <p className="text-white/40 font-bold uppercase tracking-[0.5em] text-[10px]">Buscando a alguien nuevo...</p>
+            <div className="flex flex-col items-center gap-8 z-10 text-center">
+               <Loader2 className="h-14 w-14 text-primary animate-spin" />
+               <p className="text-white/40 font-black uppercase tracking-[0.5em] text-[10px]">Buscando compañía...</p>
             </div>
             
             <div className="absolute top-10 left-10 w-44 h-64 rounded-[2.5rem] overflow-hidden border border-white/10 z-40 bg-black shadow-2xl">
@@ -339,7 +328,7 @@ export default function RanTokEngine() {
         onShowOtherProfile={() => otherUserContent && setIsOtherUserProfileOpen(true)}
         hasOtherProfile={!!otherUserContent}
         onReport={() => {
-           toast({ title: "Reporte Enviado", description: "El contenido será revisado.", variant: "destructive" });
+           toast({ title: "Reporte Enviado", description: "Contenido revisado.", variant: "destructive" });
            handleNextUser();
         }}
       />
