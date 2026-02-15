@@ -1,16 +1,13 @@
-
 {
   "entities": {
     "UserProfile": {
-      "$schema": "http://json-schema.org/draft-07/schema#",
       "title": "UserProfile",
       "type": "object",
-      "description": "Represents a user's profile in the RanTok video chat application.",
+      "description": "Datos del perfil de usuario.",
       "properties": {
         "id": { "type": "string" },
         "username": { "type": "string" },
-        "gender": { "type": "string", "enum": ["male", "female", "all"] },
-        "lastActiveAt": { "type": "string", "format": "date-time" }
+        "gender": { "type": "string", "enum": ["male", "female", "all"] }
       },
       "required": ["id", "username", "gender"]
     },
@@ -18,10 +15,10 @@
       "title": "AvailableUser",
       "type": "object",
       "properties": {
-        "userId": { "type": "string" },
+        "uid": { "type": "string" },
         "gender": { "type": "string" },
-        "lookingFor": { "type": "string" },
-        "timestamp": { "type": "number" }
+        "status": { "type": "string" },
+        "lastActive": { "type": "object" }
       }
     },
     "Match": {
@@ -30,7 +27,7 @@
       "properties": {
         "users": { "type": "array", "items": { "type": "string" } },
         "roomId": { "type": "string" },
-        "createdAt": { "type": "number" }
+        "createdAt": { "type": "object" }
       }
     }
   },
@@ -38,28 +35,17 @@
     "providers": ["anonymous"]
   },
   "firestore": {
-    "structure": [
-      {
-        "path": "/users/{userId}",
-        "definition": {
-          "entityName": "UserProfile",
-          "description": "User profile data."
-        }
-      },
-      {
-        "path": "/available_users/{userId}",
-        "definition": {
-          "entityName": "AvailableUser",
-          "description": "Users currently looking for a match."
-        }
-      },
-      {
-        "path": "/matches/{matchId}",
-        "definition": {
-          "entityName": "Match",
-          "description": "Active chat sessions between two users."
-        }
-      }
-    ]
+    "/users/{userId}": {
+      "schema": "UserProfile",
+      "description": "Perfiles de usuario."
+    },
+    "/available_users/{userId}": {
+      "schema": "AvailableUser",
+      "description": "Usuarios buscando match activo."
+    },
+    "/matches/{matchId}": {
+      "schema": "Match",
+      "description": "Sesiones de chat activas."
+    }
   }
 }

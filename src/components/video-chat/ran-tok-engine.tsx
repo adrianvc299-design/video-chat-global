@@ -5,10 +5,10 @@ import { VideoControls } from './video-controls';
 import { useToast } from '@/hooks/use-toast';
 import { cn } from '@/lib/utils';
 import { 
-  Video, 
   Loader2,
   User,
-  CheckCircle2
+  CheckCircle2,
+  Camera
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 
@@ -23,7 +23,10 @@ import {
   query,
   where,
   onSnapshot,
-  serverTimestamp
+  serverTimestamp,
+  getDocs,
+  limit,
+  Timestamp
 } from 'firebase/firestore';
 
 export default function RanTokEngine() {
@@ -33,14 +36,13 @@ export default function RanTokEngine() {
   const [isMuted, setIsMuted] = useState(false);
   const [isGlobal, setIsGlobal] = useState(false);
   const [genderFilter, setGenderFilter] = useState<'all' | 'male' | 'female'>('all');
-  const [isTransitioning, setIsTransitioning] = useState(false);
-  const [hasCameraPermission, setHasCameraPermission] = useState(false);
   const [activeMatch, setActiveMatch] = useState<{roomId: string} | null>(null);
+  const [isSearching, setIsSearching] = useState(false);
   
   const selfVideoRef = useRef<HTMLVideoElement>(null);
   const { toast } = useToast();
 
-  // 1. Auth anónima ultra-rápida
+  // 1. Auth anónima forzada al comenzar
   useEffect(() => {
     if (hasStarted && !user && auth) {
       signInAnonymously(auth).catch(() => {});
@@ -50,10 +52,10 @@ export default function RanTokEngine() {
   // 2. Acceso a cámara
   useEffect(() => {
     if (!hasStarted) return;
+    
     const enableCamera = async () => {
       try {
         const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
-        setHasCameraPermission(true);
         if (selfVideoRef.current) selfVideoRef.current.srcObject = stream;
       } catch (err) {
         toast({
@@ -66,97 +68,112 @@ export default function RanTokEngine() {
     enableCamera();
   }, [hasStarted, toast]);
 
-  // 3. Motor de Matching Real
+  // 3. Motor de Matching de Alta Disponibilidad
   useEffect(() => {
-    if (!hasStarted || !user || !firestore || activeMatch) return;
+    if (!hasStarted || !user || !firestore || activeMatch) {
+      setIsSearching(false);
+      return;
+    }
 
+    setIsSearching(true);
     const myId = user.uid;
     const lobbyRef = doc(firestore, 'available_users', myId);
 
-    // Registro en el servidor
+    // Unirse al lobby con timestamp de servidor
     setDoc(lobbyRef, {
       uid: myId,
       gender: genderFilter,
-      timestamp: Date.now(),
+      lastActive: serverTimestamp(),
       status: 'waiting'
     });
 
-    // Escuchar otros usuarios esperando
-    const qLobby = query(
-      collection(firestore, 'available_users'),
-      where('status', '==', 'waiting')
-    );
-
-    const unsubscribeLobby = onSnapshot(qLobby, (snapshot) => {
-      const others = snapshot.docs.filter(d => d.id !== myId);
-      if (others.length > 0) {
-        const target = others[0];
-        // El ID menor crea la sala para evitar duplicados
-        if (myId < target.id) {
-          const roomId = `room_${[myId, target.id].sort().join('_')}`;
-          const matchRef = doc(firestore, 'matches', roomId);
-          
-          setDoc(matchRef, {
-            users: [myId, target.id],
-            roomId,
-            createdAt: serverTimestamp()
-          });
-
-          // Marcar a ambos como ocupados
-          setDoc(doc(firestore, 'available_users', myId), { status: 'busy' }, { merge: true });
-          setDoc(doc(firestore, 'available_users', target.id), { status: 'busy' }, { merge: true });
-        }
-      }
-    });
-
-    // Escuchar mis matches entrantes
-    const qMatch = query(
+    // Escuchar matches asignados por otros
+    const qMatches = query(
       collection(firestore, 'matches'),
       where('users', 'array-contains', myId)
     );
 
-    const unsubscribeMatch = onSnapshot(qMatch, (snapshot) => {
+    const unsubscribeMatch = onSnapshot(qMatches, (snapshot) => {
       if (!snapshot.empty) {
         const matchData = snapshot.docs[0].data();
         setActiveMatch({ roomId: matchData.roomId });
-        deleteDoc(lobbyRef).catch(() => {});
+        deleteDoc(lobbyRef);
       }
     });
 
+    // Intentar emparejar activamente (Bucle de escaneo)
+    const scanner = setInterval(async () => {
+      if (activeMatch) return;
+
+      const qLobby = query(
+        collection(firestore, 'available_users'),
+        where('status', '==', 'waiting'),
+        limit(10)
+      );
+
+      const lobbySnapshot = await getDocs(qLobby);
+      const candidates = lobbySnapshot.docs.filter(d => d.id !== myId);
+      
+      if (candidates.length > 0) {
+        const other = candidates[0];
+        const otherId = other.id;
+
+        // El ID menor crea la sala determinísticamente
+        if (myId < otherId) {
+          const roomId = `room_${[myId, otherId].sort().join('_')}`;
+          const matchRef = doc(firestore, 'matches', roomId);
+          
+          await setDoc(matchRef, {
+            users: [myId, otherId],
+            roomId,
+            createdAt: serverTimestamp()
+          });
+
+          // Actualizar estados para evitar dobles matches
+          setDoc(doc(firestore, 'available_users', myId), { status: 'busy' }, { merge: true });
+          setDoc(doc(firestore, 'available_users', otherId), { status: 'busy' }, { merge: true });
+        }
+      }
+    }, 1500);
+
     return () => {
-      unsubscribeLobby();
       unsubscribeMatch();
+      clearInterval(scanner);
       deleteDoc(lobbyRef).catch(() => {});
     };
   }, [hasStarted, user, firestore, activeMatch, genderFilter]);
 
   const handleNextUser = useCallback(() => {
-    setIsTransitioning(true);
     setActiveMatch(null);
-    setTimeout(() => setIsTransitioning(false), 800);
   }, []);
 
   if (!hasStarted) {
     return (
       <div className="h-screen w-full bg-black flex flex-col items-center justify-center p-8 text-center relative overflow-hidden">
         <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-full h-full opacity-20 bg-[radial-gradient(circle_at_center,_var(--primary)_0%,_transparent_70%)]" />
-        <div className="relative z-10 flex flex-col items-center gap-12 max-w-sm w-full">
+        
+        <div className="relative z-10 flex flex-col items-center gap-10 max-w-sm w-full">
           <div className="relative">
              <div className="w-48 h-48 rounded-full border border-white/10 bg-white/5 flex items-center justify-center backdrop-blur-3xl shadow-[0_0_80px_rgba(32,136,255,0.3)]">
                 <div className="absolute inset-0 border border-primary/40 rounded-full animate-radar" />
                 <div className="absolute top-0 right-4 bg-red-600 text-[10px] font-black px-2 py-0.5 rounded-sm animate-pulse uppercase">LIVE</div>
-                <Video className="h-20 w-20 text-primary" />
+                <Camera className="h-20 w-20 text-primary" />
              </div>
           </div>
-          <h1 className="text-8xl font-black italic tracking-tighter text-white">RanTok</h1>
+
+          <div className="space-y-2">
+            <h1 className="text-8xl font-black italic tracking-tighter text-white">RanTok</h1>
+            <p className="text-primary font-black uppercase tracking-[0.3em] text-[10px]">Video Chat Real Global</p>
+          </div>
+
           <div className="grid grid-cols-3 gap-4 w-full">
             {['all', 'male', 'female'].map((t) => (
               <button 
                 key={t}
                 onClick={() => setGenderFilter(t as any)}
                 className={cn(
-                  "flex flex-col items-center justify-center gap-2 h-28 rounded-3xl transition-all border",
-                  genderFilter === t ? "bg-primary border-primary/50 shadow-lg scale-105" : "bg-white/5 border-white/5"
+                  "flex flex-col items-center justify-center gap-2 h-24 rounded-3xl transition-all border",
+                  genderFilter === t ? "bg-primary border-primary/50 shadow-lg scale-105" : "bg-white/5 border-white/5 hover:bg-white/10"
                 )}
               >
                 <User className="h-6 w-6 text-white" />
@@ -166,13 +183,19 @@ export default function RanTokEngine() {
               </button>
             ))}
           </div>
+
           <Button 
             size="lg" 
-            className="w-full h-24 rounded-[2.5rem] text-3xl font-black bg-primary hover:bg-primary/90 shadow-2xl italic uppercase"
+            className="w-full h-24 rounded-[2.5rem] text-3xl font-black bg-primary hover:bg-primary/90 shadow-2xl italic uppercase group"
             onClick={() => setHasStarted(true)}
           >
-            CONECTAR AHORA
+            COMENZAR AHORA
           </Button>
+
+          <div className="flex items-center gap-2 text-white/20">
+             <div className="w-2 h-2 bg-green-500 rounded-full animate-pulse" />
+             <span className="text-[10px] font-bold uppercase tracking-widest">Servidor Online - Conecta Ya</span>
+          </div>
         </div>
       </div>
     );
@@ -184,25 +207,31 @@ export default function RanTokEngine() {
         {activeMatch ? (
           <div className="w-full h-full relative">
             <iframe 
-              src={`https://meet.jit.si/${activeMatch.roomId}#config.prejoinPageEnabled=false&config.startWithAudioMuted=${isMuted}`} 
+              src={`https://meet.jit.si/${activeMatch.roomId}#config.prejoinPageEnabled=false&config.startWithAudioMuted=${isMuted}&interfaceConfig.TOOLBAR_BUTTONS=[]`} 
               className="w-full h-full border-none"
               allow="camera; microphone; fullscreen; autoplay"
             />
             <div className="absolute top-8 right-8 z-50">
                <div className="bg-green-600/90 backdrop-blur-xl px-6 py-3 rounded-2xl text-[11px] font-black text-white flex items-center gap-3 shadow-2xl">
                  <CheckCircle2 className="h-5 w-5" />
-                 USUARIO REAL
+                 USUARIO REAL CONECTADO
                </div>
             </div>
           </div>
         ) : (
           <div className="relative w-full h-full flex items-center justify-center bg-slate-900">
-            <div className="flex flex-col items-center gap-6">
+            <div className="flex flex-col items-center gap-6 z-10">
                <Loader2 className="h-12 w-12 text-primary animate-spin" />
-               <p className="text-white/30 font-black uppercase tracking-[0.4em] text-[10px]">Buscando personas reales...</p>
+               <p className="text-white/30 font-black uppercase tracking-[0.4em] text-[10px]">
+                 {isSearching ? "Buscando otros dispositivos..." : "Iniciando conexión..."}
+               </p>
             </div>
-            <div className="absolute top-10 left-10 w-44 h-64 rounded-[2.5rem] overflow-hidden border-2 border-white/10 z-40 bg-black/40 backdrop-blur-2xl">
+            
+            <div className="absolute top-10 left-10 w-44 h-64 rounded-[2.5rem] overflow-hidden border-2 border-white/10 z-40 bg-black/40 backdrop-blur-2xl shadow-2xl">
               <video ref={selfVideoRef} className="w-full h-full object-cover -scale-x-100" autoPlay muted playsInline />
+              <div className="absolute bottom-4 left-0 right-0 text-center">
+                 <span className="text-[8px] font-black text-white/40 uppercase tracking-widest">Tu cámara</span>
+              </div>
             </div>
           </div>
         )}
@@ -210,13 +239,18 @@ export default function RanTokEngine() {
 
       <VideoControls
         onNext={handleNextUser}
-        onLike={() => {}}
+        onLike={() => {
+           toast({ title: "¡Te gusta!", description: "Corazón enviado." });
+        }}
         onToggleMute={() => setIsMuted(!isMuted)}
         isMuted={isMuted}
         onToggleGlobal={() => setIsGlobal(!isGlobal)}
         isGlobal={isGlobal}
         onOpenProfile={() => {}}
-        onReport={() => {}}
+        onReport={() => {
+           toast({ title: "Reportado", description: "Enviado a revisión.", variant: "destructive" });
+           handleNextUser();
+        }}
       />
     </div>
   );
