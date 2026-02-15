@@ -10,11 +10,16 @@ let auth: Auth;
 let firestore: Firestore;
 
 /**
- * Inicializa los servicios de Firebase de forma segura para Next.js 15 y el cliente.
+ * Inicializa los servicios de Firebase de forma segura para Next.js 15.
+ * Solo se ejecuta en el cliente.
  */
 export function initializeFirebase() {
   if (typeof window === 'undefined') {
-    return {} as any;
+    return {
+      firebaseApp: null,
+      auth: null,
+      firestore: null
+    } as any;
   }
 
   if (!getApps().length) {

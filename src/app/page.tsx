@@ -1,6 +1,6 @@
 import dynamic from 'next/dynamic';
 
-// Cargamos el motor de RanTok solo en el cliente para evitar errores 500 en el servidor
+// Forzamos que el motor de RanTok se cargue solo en el cliente
 const RanTokEngine = dynamic(() => import('@/components/video-chat/ran-tok-engine'), {
   ssr: false,
   loading: () => (

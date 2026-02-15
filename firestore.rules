@@ -11,10 +11,14 @@ service cloud.firestore {
     }
 
     match /available_users/{userId} {
-      allow read, write: if isSignedIn();
+      // Permitimos lectura para que los usuarios puedan "verse" en el lobby
+      allow read: if isSignedIn();
+      // Solo el dueño puede registrarse o borrarse
+      allow write: if isSignedIn() && request.auth.uid == userId;
     }
 
     match /matches/{matchId} {
+      // Cualquier usuario autenticado puede buscar matches o crearlos
       allow read, write: if isSignedIn();
     }
 
