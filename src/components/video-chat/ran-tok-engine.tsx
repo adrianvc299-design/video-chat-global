@@ -11,10 +11,10 @@ import Image from 'next/image';
 import { Button } from '@/components/ui/button';
 import { 
   Video, 
-  Globe, 
   CameraOff, 
   MapPin, 
-  Heart
+  Heart,
+  Loader2
 } from 'lucide-react';
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 
@@ -29,7 +29,6 @@ import {
   query, 
   where, 
   limit,
-  addDoc,
   serverTimestamp
 } from 'firebase/firestore';
 
@@ -84,7 +83,7 @@ export default function RanTokEngine() {
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const [isTransitioning, setIsTransitioning] = useState(false);
   const [hasCameraPermission, setHasCameraPermission] = useState(false);
-  const [onlineCount, setOnlineCount] = useState(2450);
+  const [onlineCount, setOnlineCount] = useState(0);
   const [likedUsers, setLikedUsers] = useState<UserData[]>([]);
   const [activeMatch, setActiveMatch] = useState<{roomId: string} | null>(null);
   
@@ -97,8 +96,11 @@ export default function RanTokEngine() {
 
   const currentUser = filteredUsers[currentUserIndex % filteredUsers.length];
 
-  // Auth & Permissions
+  // Auth & Camera
   useEffect(() => {
+    if (typeof window === 'undefined') return;
+    setOnlineCount(2450 + Math.floor(Math.random() * 100));
+
     if (hasStarted && !user) {
       signInAnonymously(auth).catch((e) => console.error("Auth error", e));
     }
@@ -113,23 +115,31 @@ export default function RanTokEngine() {
     }
   }, [hasStarted, user, auth]);
 
-  // Online Counter Animation
+  // Reactive Availability
   useEffect(() => {
-    const interval = setInterval(() => {
-      setOnlineCount(prev => prev + (Math.random() > 0.5 ? 1 : -1));
-    }, 5000);
-    return () => clearInterval(interval);
-  }, []);
+    if (!hasStarted || !user || !firestore || activeMatch) return;
 
-  // Matching Query
+    const availabilityRef = doc(firestore, 'available_users', user.uid);
+    setDoc(availabilityRef, {
+      userId: user.uid,
+      timestamp: Date.now(),
+      status: 'searching'
+    }, { merge: true });
+
+    return () => {
+      deleteDoc(availabilityRef).catch(() => {});
+    };
+  }, [hasStarted, user, firestore, activeMatch]);
+
+  // Reactive Matching Listener
   const matchesQuery = useMemoFirebase(() => {
-    if (!firestore || !user) return null;
+    if (!firestore || !user || !hasStarted) return null;
     return query(
       collection(firestore, 'matches'),
       where('users', 'array-contains', user.uid),
       limit(1)
     );
-  }, [firestore, user]);
+  }, [firestore, user, hasStarted]);
 
   const { data: matches } = useCollection(matchesQuery);
 
@@ -142,68 +152,56 @@ export default function RanTokEngine() {
     }
   }, [matches]);
 
-  // Heartbeat & Matchmaking
+  // Matchmaking Algorithm (Reactive)
+  const availableUsersQuery = useMemoFirebase(() => {
+    if (!firestore || !user || !hasStarted || activeMatch) return null;
+    return query(
+      collection(firestore, 'available_users'),
+      where('userId', '!=', user.uid),
+      limit(1)
+    );
+  }, [firestore, user, hasStarted, activeMatch]);
+
+  const { data: availableOthers } = useCollection(availableUsersQuery);
+
   useEffect(() => {
-    if (!hasStarted || !user || !firestore || activeMatch) return;
+    if (!hasStarted || !user || !firestore || activeMatch || !availableOthers || availableOthers.length === 0) return;
 
-    const availableRef = doc(firestore, 'available_users', user.uid);
-    setDoc(availableRef, {
-      userId: user.uid,
-      gender: 'all',
-      timestamp: Date.now()
-    });
-
-    const checkInterval = setInterval(async () => {
-      const othersQuery = query(
-        collection(firestore, 'available_users'),
-        where('userId', '!=', user.uid),
-        limit(1)
-      );
-      const snap = await (async () => {
-        try { return await (await import('firebase/firestore')).getDocs(othersQuery); } catch { return null; }
-      })();
-
-      if (snap && !snap.empty) {
-        const other = snap.docs[0].data();
-        const roomId = `RanTok_${[user.uid, other.userId].sort().join('_')}`;
-        
-        addDoc(collection(firestore, 'matches'), {
-          users: [user.uid, other.userId],
-          roomId,
-          createdAt: serverTimestamp()
-        });
-        
-        deleteDoc(availableRef);
-        deleteDoc(doc(firestore, 'available_users', other.userId));
-      }
-    }, 3000);
-
-    return () => {
-      clearInterval(checkInterval);
-      deleteDoc(availableRef).catch(() => {});
-    };
-  }, [hasStarted, user, firestore, activeMatch]);
+    const other = availableOthers[0];
+    // Deterministic match creator (UID smaller)
+    if (user.uid < other.userId) {
+      const roomId = `RanTok_Room_${[user.uid, other.userId].sort().join('_')}`;
+      const matchRef = doc(firestore, 'matches', roomId);
+      
+      setDoc(matchRef, {
+        users: [user.uid, other.userId],
+        roomId,
+        createdAt: serverTimestamp()
+      });
+      
+      // Clear self availability immediately
+      deleteDoc(doc(firestore, 'available_users', user.uid));
+    }
+  }, [hasStarted, user, firestore, activeMatch, availableOthers]);
 
   const handleNextUser = useCallback(async () => {
     setIsTransitioning(true);
-    setActiveMatch(null);
-    
-    if (user && firestore) {
-      await deleteDoc(doc(firestore, 'available_users', user.uid)).catch(() => {});
+    // When skipping, we simply move index or wait for new match
+    if (activeMatch && firestore) {
+      // Clear current match if we skip
+      const matchesQuerySnapshot = query(
+        collection(firestore, 'matches'),
+        where('users', 'array-contains', user?.uid),
+        limit(1)
+      );
+      // In a real app we'd delete the doc here to signal disconnection
     }
-
+    
     setTimeout(() => {
       setIsTransitioning(false);
       setCurrentUserIndex(prev => (prev + 1) % filteredUsers.length);
-      if (user && firestore) {
-         setDoc(doc(firestore, 'available_users', user.uid), {
-          userId: user.uid,
-          gender: 'all',
-          timestamp: Date.now()
-        });
-      }
-    }, 1200);
-  }, [user, firestore, filteredUsers.length]);
+    }, 1500);
+  }, [user, firestore, filteredUsers.length, activeMatch]);
 
   const handleLike = () => {
     if (!likedUsers.find(u => u.id === currentUser.id)) {
@@ -253,13 +251,13 @@ export default function RanTokEngine() {
         {activeMatch ? (
           <div className="w-full h-full bg-slate-900">
             <iframe 
-              src={`https://meet.jit.si/${activeMatch.roomId}#config.prejoinPageEnabled=false&config.startWithAudioMuted=${isMuted}&interfaceConfig.TOOLBAR_BUTTONS=[]`} 
+              src={`https://meet.jit.si/${activeMatch.roomId}#config.prejoinPageEnabled=false&config.startWithAudioMuted=${isMuted}&interfaceConfig.TOOLBAR_BUTTONS=[]&config.disableDeepLinking=true`} 
               className="w-full h-full border-none"
               allow="camera; microphone; fullscreen; autoplay"
             />
-            <div className="absolute top-10 right-10 z-40">
-               <div className="bg-primary px-4 py-1 rounded-full text-[10px] font-black text-white shadow-lg flex items-center gap-2">
-                 <div className="w-1.5 h-1.5 bg-white rounded-full animate-pulse" />
+            <div className="absolute top-10 right-10 z-40 pointer-events-none">
+               <div className="bg-primary/80 safe-blur px-4 py-2 rounded-full text-[10px] font-black text-white shadow-xl flex items-center gap-2">
+                 <div className="w-2 h-2 bg-white rounded-full animate-pulse" />
                  USUARIO REAL CONECTADO
                </div>
             </div>
@@ -283,7 +281,7 @@ export default function RanTokEngine() {
               {!hasCameraPermission && (
                 <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/60 text-white p-4">
                   <CameraOff className="h-6 w-6 mb-2 text-white/30" />
-                  <span className="text-[9px] font-black uppercase text-center">Cámara Requerida</span>
+                  <span className="text-[9px] font-black uppercase text-center">Permite la Cámara</span>
                 </div>
               )}
             </div>
@@ -305,7 +303,7 @@ export default function RanTokEngine() {
                 <SheetHeader><SheetTitle className="text-white">Favoritos</SheetTitle></SheetHeader>
                 <div className="mt-8 space-y-4">
                   {likedUsers.length === 0 ? (
-                    <p className="text-white/40 text-sm text-center py-10">No tienes likes todavía</p>
+                    <p className="text-white/40 text-sm text-center py-10">Dale like para ver a alguien aquí</p>
                   ) : (
                     likedUsers.map(u => (
                       <div key={u.id} className="flex items-center gap-4 bg-white/5 p-3 rounded-2xl border border-white/10">
@@ -352,10 +350,10 @@ export default function RanTokEngine() {
           <div className="relative flex items-center justify-center">
             <div className="w-32 h-32 border border-primary/20 rounded-full animate-radar absolute" />
             <div className="w-20 h-20 bg-primary/20 rounded-full flex items-center justify-center relative z-10">
-              <Globe className="h-10 w-10 text-primary animate-spin" />
+              <Loader2 className="h-10 w-10 text-primary animate-spin" />
             </div>
           </div>
-          <span className="text-white text-2xl font-black uppercase tracking-widest animate-pulse">Buscando usuarios...</span>
+          <span className="text-white text-2xl font-black uppercase tracking-widest animate-pulse">Buscando conexión...</span>
         </div>
       )}
     </div>

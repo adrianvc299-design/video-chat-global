@@ -12,22 +12,21 @@ const inter = Inter({
 
 export const metadata: Metadata = {
   title: 'RanTok Video Chat | Conexión Global',
-  description: 'Conecta al instante con personas de todo el mundo mediante video chat aleatorio y seguro.',
+  description: 'Conecta al instante con personas reales de todo el mundo.',
 };
 
 export const viewport: Viewport = {
   themeColor: '#2088FF',
   width: 'device-width',
   initialScale: 1,
-  maximumScale: 1,
   viewportFit: 'cover',
 };
 
 export default function RootLayout({
   children,
-}: Readonly<{
+}: {
   children: React.ReactNode;
-}>) {
+}) {
   return (
     <html lang="es" className={`${inter.variable} dark`}>
       <body className="font-sans antialiased bg-black overflow-hidden select-none text-foreground">

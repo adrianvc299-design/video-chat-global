@@ -1,20 +1,35 @@
 'use client';
 
-import { firebaseConfig } from '@/firebase/config';
+import { firebaseConfig } from './config';
 import { initializeApp, getApps, getApp, FirebaseApp } from 'firebase/app';
-import { getAuth } from 'firebase/auth';
-import { getFirestore } from 'firebase/firestore';
+import { getAuth, Auth } from 'firebase/auth';
+import { getFirestore, Firestore } from 'firebase/firestore';
+
+let app: FirebaseApp;
+let auth: Auth;
+let firestore: Firestore;
 
 /**
- * Inicializa los servicios de Firebase de forma segura.
- * Se asegura de no inicializar la app múltiples veces.
+ * Inicializa los servicios de Firebase de forma segura para Next.js 15 y el cliente.
  */
 export function initializeFirebase() {
-  const app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
+  if (typeof window === 'undefined') {
+    return {} as any;
+  }
+
+  if (!getApps().length) {
+    app = initializeApp(firebaseConfig);
+  } else {
+    app = getApp();
+  }
+  
+  auth = getAuth(app);
+  firestore = getFirestore(app);
+  
   return {
     firebaseApp: app,
-    auth: getAuth(app),
-    firestore: getFirestore(app)
+    auth,
+    firestore
   };
 }
 
