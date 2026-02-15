@@ -16,7 +16,6 @@ import {
   Heart,
   Loader2,
   Users,
-  ShieldAlert,
   User,
   Zap,
   CheckCircle2
@@ -24,7 +23,7 @@ import {
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 
 // Firebase
-import { useFirebase, useUser } from '@/firebase';
+import { useFirebase, useUser, useMemoFirebase } from '@/firebase';
 import { signInAnonymously } from 'firebase/auth';
 import { 
   doc, 
@@ -36,7 +35,7 @@ import {
   serverTimestamp,
   onSnapshot,
   where,
-  getDoc
+  getDocs
 } from 'firebase/firestore';
 
 interface UserData {
@@ -103,40 +102,36 @@ export default function RanTokEngine() {
 
   const currentUser = filteredUsers[currentUserIndex % filteredUsers.length];
 
-  // Auth Initialization
+  // Auth
   useEffect(() => {
-    if (!user && !isUserLoading && auth) {
-      signInAnonymously(auth).catch(console.error);
+    if (hasStarted && !user && !isUserLoading && auth) {
+      signInAnonymously(auth).catch(() => {});
     }
-  }, [user, isUserLoading, auth]);
+  }, [hasStarted, user, isUserLoading, auth]);
 
-  // Camera Handling
+  // Camera
   useEffect(() => {
     if (!hasStarted) return;
-
-    navigator.mediaDevices.getUserMedia({ video: true, audio: true })
-      .then(stream => {
+    const enableCamera = async () => {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
         setHasCameraPermission(true);
         if (selfVideoRef.current) selfVideoRef.current.srcObject = stream;
-      })
-      .catch(() => {
+      } catch (err) {
         setHasCameraPermission(false);
-        toast({
-          variant: "destructive",
-          title: "Acceso a cámara requerido",
-          description: "Permite el acceso para poder chatear con otros usuarios."
-        });
-      });
-  }, [hasStarted, toast]);
+      }
+    };
+    enableCamera();
+  }, [hasStarted]);
 
-  // Real-time Matching Logic
+  // Matching Logic (Real Multi-device)
   useEffect(() => {
     if (!hasStarted || !user || !firestore || activeMatch) return;
 
     const myId = user.uid;
     const availabilityRef = doc(firestore, 'available_users', myId);
     
-    // Register as available
+    // Register self
     setDoc(availabilityRef, {
       userId: myId,
       gender: 'all',
@@ -144,45 +139,28 @@ export default function RanTokEngine() {
       timestamp: Date.now()
     });
 
-    // Listen for matches where I am included
-    const matchesQuery = query(
-      collection(firestore, 'matches'),
-      where('users', 'array-contains', myId),
-      limit(1)
-    );
-
-    const unsubscribeMatches = onSnapshot(matchesQuery, (snapshot) => {
-      if (!snapshot.empty) {
-        const matchData = snapshot.docs[0].data();
+    // Listen for matches
+    const matchesQuery = query(collection(firestore, 'matches'), where('users', 'array-contains', myId));
+    const unsubscribeMatches = onSnapshot(matchesQuery, (snap) => {
+      if (!snap.empty) {
+        const matchData = snap.docs[0].data();
         setActiveMatch({ roomId: matchData.roomId });
-        setIsTransitioning(false);
-        // Clean up availability
-        deleteDoc(availabilityRef);
+        deleteDoc(availabilityRef).catch(() => {});
       }
     });
 
-    // Search for others in lobby to create a match
-    const lobbyQuery = query(
-      collection(firestore, 'available_users'),
-      where('timestamp', '>', Date.now() - 10000), // active in last 10s
-      limit(5)
-    );
-
-    const unsubscribeLobby = onSnapshot(lobbyQuery, (snapshot) => {
-      snapshot.docs.forEach(docSnap => {
+    // Proactive matching (if I'm the one with smaller ID)
+    const lobbyQuery = query(collection(firestore, 'available_users'), limit(50));
+    const unsubscribeLobby = onSnapshot(lobbyQuery, (snap) => {
+      snap.docs.forEach(docSnap => {
         const other = docSnap.data();
-        if (other.userId !== myId && !activeMatch) {
-          // Smaller UID creates the room to avoid double rooms
-          if (myId < other.userId) {
-            const roomId = `room_${[myId, other.userId].sort().join('_')}`;
-            const matchRef = doc(firestore, 'matches', roomId);
-            setDoc(matchRef, {
-              users: [myId, other.userId],
-              roomId,
-              createdAt: serverTimestamp()
-            });
-            deleteDoc(availabilityRef);
-          }
+        if (other.userId !== myId && myId < other.userId) {
+          const roomId = `room_${[myId, other.userId].sort().join('_')}`;
+          setDoc(doc(firestore, 'matches', roomId), {
+            users: [myId, other.userId],
+            roomId,
+            createdAt: serverTimestamp()
+          });
         }
       });
     });
@@ -196,106 +174,82 @@ export default function RanTokEngine() {
 
   const handleNextUser = useCallback(() => {
     setIsTransitioning(true);
-    if (activeMatch && user && firestore) {
+    if (activeMatch && firestore) {
       deleteDoc(doc(firestore, 'matches', activeMatch.roomId)).catch(() => {});
     }
     setActiveMatch(null);
     setTimeout(() => {
       setIsTransitioning(false);
       setCurrentUserIndex(prev => (prev + 1) % filteredUsers.length);
-    }, 1000);
-  }, [user, firestore, activeMatch, filteredUsers.length]);
+    }, 800);
+  }, [firestore, activeMatch, filteredUsers.length]);
 
   const handleLike = () => {
     if (!likedUsers.find(u => u.id === currentUser.id)) {
       setLikedUsers(prev => [currentUser, ...prev]);
-      toast({ title: "¡Guardado!", description: `${currentUser.name} está en tus favoritos.` });
     }
     handleNextUser();
   };
 
   if (!hasStarted) {
     return (
-      <div className="h-screen w-full bg-[#1a1f2e] flex flex-col items-center justify-center p-6 text-center overflow-hidden">
-        {/* Background Radial Glows */}
-        <div className="absolute top-1/4 left-1/4 w-[400px] h-[400px] bg-blue-500/10 rounded-full blur-[100px]" />
-        <div className="absolute bottom-1/4 right-1/4 w-[400px] h-[400px] bg-blue-600/5 rounded-full blur-[100px]" />
+      <div className="h-screen w-full bg-[#0a0c14] flex flex-col items-center justify-center p-6 text-center overflow-hidden">
+        <div className="absolute top-1/4 left-1/4 w-[400px] h-[400px] bg-primary/10 rounded-full blur-[120px] animate-pulse" />
+        <div className="absolute bottom-1/4 right-1/4 w-[400px] h-[400px] bg-secondary/10 rounded-full blur-[120px] animate-pulse delay-700" />
         
-        <div className="relative z-10 w-full max-w-lg flex flex-col items-center gap-8 animate-in fade-in duration-700">
-          
-          {/* Central Camera Icon Container */}
-          <div className="relative group">
-            <div className="absolute inset-0 bg-blue-500/20 rounded-full blur-2xl animate-pulse" />
-            <div className="relative w-40 h-40 flex items-center justify-center rounded-full border border-white/5 bg-slate-900/40 safe-blur shadow-2xl">
-               {/* Radar Effect */}
-               <div className="absolute inset-0 border border-blue-500/30 rounded-full animate-radar" />
-               <div className="absolute inset-0 border border-blue-500/10 rounded-full animate-radar delay-700" />
-               
-               {/* LIVE Badge */}
-               <div className="absolute -top-1 right-8 bg-[#ef4444] text-[10px] font-black px-2 py-0.5 rounded-sm tracking-tight z-20">LIVE</div>
-               
-               <Video className="h-14 w-14 text-blue-500 relative z-10" />
+        <div className="relative z-10 w-full max-w-lg flex flex-col items-center gap-10 animate-in fade-in zoom-in duration-700">
+          <div className="relative">
+            <div className="absolute inset-0 bg-primary/20 rounded-full blur-3xl" />
+            <div className="relative w-44 h-44 flex items-center justify-center rounded-full border border-white/5 bg-slate-900/60 safe-blur shadow-[0_0_50px_rgba(32,136,255,0.2)]">
+               <div className="absolute inset-0 border border-primary/40 rounded-full animate-radar" />
+               <div className="absolute inset-0 border border-primary/20 rounded-full animate-radar [animation-delay:1s]" />
+               <div className="absolute top-2 right-6 bg-red-600 text-[10px] font-black px-2 py-0.5 rounded-sm tracking-tighter animate-pulse z-20">LIVE</div>
+               <Video className="h-16 w-16 text-primary relative z-10" />
             </div>
           </div>
 
-          {/* Logo and Online Counter */}
           <div className="flex flex-col items-center gap-4">
-            <h1 className="text-7xl font-black text-white italic tracking-tighter">RanTok</h1>
-            <div className="bg-white/5 px-4 py-1.5 rounded-full border border-white/10 safe-blur flex items-center gap-2">
-              <div className="w-1.5 h-1.5 bg-green-500 rounded-full shadow-[0_0_8px_#22c55e]" />
-              <span className="text-[11px] font-bold text-white/70 tracking-widest uppercase">{onlineCount} EN LÍNEA</span>
+            <h1 className="text-8xl font-black text-white italic tracking-tighter drop-shadow-2xl">RanTok</h1>
+            <div className="bg-white/5 px-6 py-2 rounded-full border border-white/10 safe-blur flex items-center gap-3">
+              <div className="w-2 h-2 bg-green-500 rounded-full animate-pulse shadow-[0_0_12px_#22c55e]" />
+              <span className="text-[12px] font-black text-white/80 tracking-[0.2em] uppercase">{onlineCount} EN LÍNEA</span>
             </div>
           </div>
 
-          {/* Connection Filter */}
-          <div className="w-full max-w-sm bg-white/5 rounded-[2.5rem] border border-white/10 p-8 safe-blur shadow-xl mt-4">
-            <p className="text-[10px] font-black text-white/40 uppercase tracking-[0.3em] mb-6">Filtro de Conexión</p>
-            <div className="grid grid-cols-3 gap-4">
-              <button 
-                onClick={() => setGenderFilter('all')}
-                className={cn(
-                  "flex flex-col items-center justify-center gap-3 h-28 rounded-3xl transition-all border",
-                  genderFilter === 'all' ? "bg-blue-600 border-blue-400 shadow-[0_0_25px_rgba(37,99,235,0.4)]" : "bg-white/5 border-white/10 hover:bg-white/10"
-                )}
-              >
-                <Users className={cn("h-6 w-6", genderFilter === 'all' ? "text-white" : "text-white/40")} />
-                <span className={cn("text-[9px] font-black uppercase tracking-widest", genderFilter === 'all' ? "text-white" : "text-white/40")}>Todos</span>
-              </button>
-              <button 
-                onClick={() => setGenderFilter('male')}
-                className={cn(
-                  "flex flex-col items-center justify-center gap-3 h-28 rounded-3xl transition-all border",
-                  genderFilter === 'male' ? "bg-blue-600 border-blue-400 shadow-[0_0_25px_rgba(37,99,235,0.4)]" : "bg-white/5 border-white/10 hover:bg-white/10"
-                )}
-              >
-                <User className={cn("h-6 w-6", genderFilter === 'male' ? "text-white" : "text-white/40")} />
-                <span className={cn("text-[9px] font-black uppercase tracking-widest", genderFilter === 'male' ? "text-white" : "text-white/40")}>Chicos</span>
-              </button>
-              <button 
-                onClick={() => setGenderFilter('female')}
-                className={cn(
-                  "flex flex-col items-center justify-center gap-3 h-28 rounded-3xl transition-all border",
-                  genderFilter === 'female' ? "bg-blue-600 border-blue-400 shadow-[0_0_25px_rgba(37,99,235,0.4)]" : "bg-white/5 border-white/10 hover:bg-white/10"
-                )}
-              >
-                <User className={cn("h-6 w-6", genderFilter === 'female' ? "text-white" : "text-white/40")} />
-                <span className={cn("text-[9px] font-black uppercase tracking-widest", genderFilter === 'female' ? "text-white" : "text-white/40")}>Chicas</span>
-              </button>
+          <div className="w-full max-w-sm bg-slate-900/40 rounded-[3rem] border border-white/5 p-8 safe-blur shadow-2xl">
+            <div className="grid grid-cols-3 gap-5">
+              {[
+                { id: 'all', icon: Users, label: 'Todos' },
+                { id: 'male', icon: User, label: 'Chicos' },
+                { id: 'female', icon: User, label: 'Chicas' }
+              ].map((item) => (
+                <button 
+                  key={item.id}
+                  onClick={() => setGenderFilter(item.id as any)}
+                  className={cn(
+                    "flex flex-col items-center justify-center gap-3 h-32 rounded-[2rem] transition-all border duration-300",
+                    genderFilter === item.id 
+                      ? "bg-primary border-primary/50 shadow-[0_0_35px_rgba(32,136,255,0.4)] scale-105" 
+                      : "bg-white/5 border-white/5 hover:bg-white/10"
+                  )}
+                >
+                  <item.icon className={cn("h-7 w-7", genderFilter === item.id ? "text-white" : "text-white/30")} />
+                  <span className={cn("text-[10px] font-black uppercase tracking-widest", genderFilter === item.id ? "text-white" : "text-white/30")}>
+                    {item.label}
+                  </span>
+                </button>
+              ))}
             </div>
           </div>
 
-          {/* Start Button */}
-          <div className="w-full max-w-sm space-y-6 mt-4">
+          <div className="w-full max-w-sm space-y-6">
             <Button 
               size="lg" 
-              className="w-full h-20 rounded-[2rem] text-2xl font-black bg-blue-600 hover:bg-blue-500 shadow-[0_20px_40px_rgba(37,99,235,0.3)] transition-all active:scale-95 uppercase tracking-tighter"
+              className="w-full h-24 rounded-[2.5rem] text-3xl font-black bg-primary hover:bg-primary/90 shadow-[0_20px_50px_rgba(32,136,255,0.4)] transition-all active:scale-95 uppercase italic tracking-tighter"
               onClick={() => setHasStarted(true)}
             >
               COMENZAR AHORA
             </Button>
-            <p className="text-[10px] text-white/30 font-bold max-w-[280px] mx-auto leading-relaxed uppercase tracking-wider">
-              Al pulsar COMENZAR, confirmas que eres mayor de 18 años y aceptas nuestras normas de uso.
-            </p>
           </div>
         </div>
       </div>
@@ -303,24 +257,24 @@ export default function RanTokEngine() {
   }
 
   return (
-    <div className="video-container bg-black touch-none overflow-hidden">
+    <div className="video-container bg-black touch-none overflow-hidden select-none">
       <div className="relative w-full h-full">
         {activeMatch ? (
-          <div className="w-full h-full bg-slate-950">
+          <div className="w-full h-full bg-black animate-in fade-in duration-1000">
             <iframe 
-              src={`https://meet.jit.si/${activeMatch.roomId}#config.prejoinPageEnabled=false&config.startWithAudioMuted=${isMuted}&interfaceConfig.TOOLBAR_BUTTONS=[]&config.disableDeepLinking=true&config.localSubject=Yo&config.remoteVideoMenu.disableKick=true&config.disableSelfView=false`} 
+              src={`https://meet.jit.si/${activeMatch.roomId}#config.prejoinPageEnabled=false&config.startWithAudioMuted=${isMuted}&interfaceConfig.TOOLBAR_BUTTONS=[]&config.disableDeepLinking=true&config.localSubject=Yo&config.remoteVideoMenu.disableKick=true`} 
               className="w-full h-full border-none"
               allow="camera; microphone; fullscreen; autoplay; display-capture"
             />
-            <div className="absolute top-10 right-10 z-40 animate-in fade-in slide-in-from-right-10">
-               <div className="bg-blue-600/90 safe-blur px-6 py-3 rounded-2xl text-[12px] font-black text-white shadow-2xl flex items-center gap-3 border border-blue-400/30">
+            <div className="absolute top-10 right-10 z-50">
+               <div className="bg-green-600/90 safe-blur px-6 py-3 rounded-2xl text-[12px] font-black text-white shadow-2xl flex items-center gap-3 border border-green-400/30">
                  <CheckCircle2 className="h-5 w-5" />
                  USUARIO REAL CONECTADO
                </div>
             </div>
           </div>
         ) : (
-          <div className={cn("relative w-full h-full transition-all duration-700", isTransitioning ? "scale-110 blur-3xl opacity-30" : "opacity-100")}>
+          <div className={cn("relative w-full h-full transition-all duration-1000", isTransitioning ? "scale-125 blur-3xl opacity-0" : "opacity-100")}>
             {currentUser.videoUrl && (
               <video
                 key={currentUser.videoUrl}
@@ -333,16 +287,8 @@ export default function RanTokEngine() {
               />
             )}
             <div className="absolute inset-0 overlay-gradient pointer-events-none" />
-            
-            {/* Own Camera (Preview) */}
-            <div className="absolute top-10 left-10 w-36 h-48 rounded-[2rem] overflow-hidden border-2 border-white/20 shadow-2xl z-30 bg-slate-900/50 safe-blur group">
+            <div className="absolute top-12 left-12 w-40 h-56 rounded-[2.5rem] overflow-hidden border-2 border-white/10 shadow-2xl z-40 bg-slate-900/40 safe-blur">
               <video ref={selfVideoRef} className="w-full h-full object-cover -scale-x-100" autoPlay muted playsInline />
-              {!hasCameraPermission && (
-                <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/80 text-white p-4">
-                  <CameraOff className="h-6 w-6 mb-3 text-red-500" />
-                  <span className="text-[10px] font-black uppercase text-center leading-tight">Cámara Requerida</span>
-                </div>
-              )}
             </div>
           </div>
         )}
@@ -350,47 +296,13 @@ export default function RanTokEngine() {
 
       {!activeMatch && (
         <>
-          <div className="absolute top-12 right-10 z-30 flex gap-4">
-            <Sheet>
-              <SheetTrigger asChild>
-                <Button variant="ghost" className="bg-white/10 safe-blur rounded-full px-5 h-12 border border-white/10 text-white gap-3 shadow-xl">
-                  <Heart className="h-5 w-5 text-red-500 fill-current" />
-                  <span className="text-sm font-black uppercase">{likedUsers.length}</span>
-                </Button>
-              </SheetTrigger>
-              <SheetContent side="right" className="bg-slate-950/95 safe-blur border-white/10 text-white w-full sm:max-w-md">
-                <SheetHeader><SheetTitle className="text-white text-2xl font-black italic">Favoritos</SheetTitle></SheetHeader>
-                <div className="mt-10 space-y-4">
-                  {likedUsers.length === 0 ? (
-                    <div className="flex flex-col items-center justify-center py-20 opacity-30">
-                      <Zap className="h-16 w-16 mb-4 text-blue-500" />
-                      <p className="text-sm font-bold uppercase tracking-widest">Sin conexiones guardadas</p>
-                    </div>
-                  ) : (
-                    likedUsers.map(u => (
-                      <div key={u.id} className="flex items-center gap-5 bg-white/5 p-4 rounded-3xl border border-white/10 hover:bg-white/10 transition-colors">
-                        <div className="relative h-14 w-14 rounded-full overflow-hidden border-2 border-blue-500/30">
-                          <Image src={u.avatar} alt={u.name} fill className="object-cover" />
-                        </div>
-                        <div>
-                          <p className="text-lg font-black">{u.name}</p>
-                          <p className="text-[10px] text-white/50 font-bold uppercase tracking-widest">{u.location}</p>
-                        </div>
-                      </div>
-                    ))
-                  )}
-                </div>
-              </SheetContent>
-            </Sheet>
-          </div>
-
-          <div className="absolute bottom-48 left-10 z-20 pointer-events-none max-w-[80%]">
-            <div className="flex items-center gap-2.5 mb-4 bg-blue-500/30 safe-blur w-fit px-4 py-1.5 rounded-full border border-blue-400/30">
-              <MapPin className="h-4 w-4 text-blue-400" />
-              <span className="text-[11px] text-white font-black uppercase tracking-[0.2em]">{currentUser.location}</span>
+          <div className="absolute bottom-48 left-12 z-30 pointer-events-none max-w-[85%] animate-in slide-in-from-left-10 duration-700">
+            <div className="flex items-center gap-3 mb-6 bg-primary/20 safe-blur w-fit px-5 py-2 rounded-full border border-primary/20">
+              <MapPin className="h-5 w-5 text-primary" />
+              <span className="text-[12px] text-white font-black uppercase tracking-[0.3em]">{currentUser.location}</span>
             </div>
-            <h2 className="text-white text-6xl font-black drop-shadow-2xl tracking-tighter mb-2 italic uppercase">{currentUser.name}</h2>
-            <p className="text-white/90 text-xl font-medium line-clamp-2 drop-shadow-lg leading-snug">{currentUser.bio}</p>
+            <h2 className="text-white text-7xl font-black tracking-tighter mb-4 italic uppercase">{currentUser.name}</h2>
+            <p className="text-white/80 text-2xl font-bold line-clamp-2 leading-tight max-w-xl">{currentUser.bio}</p>
           </div>
         </>
       )}
@@ -406,20 +318,16 @@ export default function RanTokEngine() {
         onReport={() => {}}
       />
 
-      <UserProfileOverlay isOpen={isProfileOpen} onClose={() => setIsProfileOpen(false)} user={currentUser} />
-
-      {(isTransitioning || (hasStarted && !user && isUserLoading)) && (
-        <div className="absolute inset-0 z-[100] bg-[#0f172a]/95 safe-blur flex flex-col items-center justify-center gap-12 animate-in fade-in duration-500">
+      {(isTransitioning || (hasStarted && !user)) && (
+        <div className="absolute inset-0 z-[100] bg-black/90 safe-blur flex flex-col items-center justify-center gap-14 animate-in fade-in duration-500">
           <div className="relative flex items-center justify-center">
-            <div className="w-56 h-56 border-2 border-blue-500/10 rounded-full animate-radar absolute" />
-            <div className="w-40 h-40 border border-blue-500/20 rounded-full animate-radar absolute delay-700" />
-            <div className="w-28 h-28 bg-blue-600/20 rounded-full flex items-center justify-center relative z-10 shadow-[0_0_60px_rgba(37,99,235,0.3)]">
-              <Loader2 className="h-14 w-14 text-blue-500 animate-spin" />
+            <div className="w-64 h-64 border-2 border-primary/10 rounded-full animate-radar absolute" />
+            <div className="w-32 h-32 bg-primary/20 rounded-full flex items-center justify-center relative z-10 shadow-[0_0_80px_rgba(32,136,255,0.3)]">
+              <Loader2 className="h-16 w-16 text-primary animate-spin" />
             </div>
           </div>
-          <div className="text-center space-y-4">
-            <span className="text-white text-4xl font-black uppercase tracking-[0.3em] italic animate-pulse">Buscando...</span>
-            <p className="text-blue-400 text-[10px] font-black tracking-[0.5em] uppercase">Conectando con la red global</p>
+          <div className="text-center space-y-6">
+            <span className="text-white text-5xl font-black uppercase tracking-[0.4em] italic animate-pulse">Buscando...</span>
           </div>
         </div>
       )}
