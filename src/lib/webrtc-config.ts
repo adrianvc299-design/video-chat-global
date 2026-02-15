@@ -1,10 +1,8 @@
-
 /**
  * Configuración estándar para conexiones WebRTC.
- * Incluye servidores STUN gratuitos de Google para facilitar la conexión P2P
- * a través de firewalls y NAT en entornos públicos.
+ * Protegido para ejecución segura en servidor (SSR).
  */
-export const rtcConfig: RTCConfiguration = {
+export const rtcConfig = {
   iceServers: [
     {
       urls: [

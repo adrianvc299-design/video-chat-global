@@ -1,17 +1,20 @@
-
 import type { Metadata, Viewport } from 'next';
 import { Inter } from 'next/font/google';
 import './globals.css';
 import { Toaster } from "@/components/ui/toaster";
 
-const inter = Inter({ subsets: ['latin'], variable: '--font-inter' });
+const inter = Inter({ 
+  subsets: ['latin'], 
+  variable: '--font-inter',
+  display: 'swap',
+});
 
 export const metadata: Metadata = {
-  title: 'RanTok | Video Chat Global',
-  description: 'Conecta al instante con personas de todo el mundo.',
+  title: 'RanTok Video Chat | Conexión Global',
+  description: 'Conecta al instante con personas de todo el mundo mediante video chat aleatorio y seguro.',
   openGraph: {
-    title: 'RanTok - Video Chat Global',
-    description: 'La experiencia de video chat más rápida y segura.',
+    title: 'RanTok Video Chat - Conexión Global',
+    description: 'La experiencia de video chat más rápida y segura del mundo.',
     type: 'website',
   },
 };
@@ -31,7 +34,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="es" className={inter.variable}>
-      <body className="font-body antialiased bg-black overflow-hidden select-none text-foreground">
+      <body className="font-sans antialiased bg-black overflow-hidden select-none text-foreground">
         {children}
         <Toaster />
       </body>

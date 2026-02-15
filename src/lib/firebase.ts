@@ -1,7 +1,6 @@
-
-import { initializeApp, getApps, getApp, FirebaseApp } from "firebase/app";
-import { getFirestore, Firestore } from "firebase/firestore";
-import { getAuth, Auth } from "firebase/auth";
+import { initializeApp, getApps, getApp } from "firebase/app";
+import { getFirestore } from "firebase/firestore";
+import { getAuth } from "firebase/auth";
 
 const firebaseConfig = {
   apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY,
@@ -12,21 +11,11 @@ const firebaseConfig = {
   appId: process.env.NEXT_PUBLIC_FIREBASE_APP_ID
 };
 
-let app: FirebaseApp | undefined;
-let db: Firestore | undefined;
-let auth: Auth | undefined;
+const app = typeof window !== "undefined" && firebaseConfig.apiKey 
+  ? (getApps().length > 0 ? getApp() : initializeApp(firebaseConfig))
+  : undefined;
 
-// Inicialización ultra-segura únicamente en el cliente
-if (typeof window !== "undefined") {
-  if (firebaseConfig.apiKey) {
-    try {
-      app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
-      db = getFirestore(app);
-      auth = getAuth(app);
-    } catch (e) {
-      console.error("Firebase initialization failed", e);
-    }
-  }
-}
+const db = app ? getFirestore(app) : undefined;
+const auth = app ? getAuth(app) : undefined;
 
 export { app, db, auth };

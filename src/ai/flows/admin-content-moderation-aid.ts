@@ -74,7 +74,7 @@ Based on this information, provide:
 3. A suggested moderation action.
 4. Whether this content should be flagged for further human review.
 
-Prioritize user safety and adherence to community standards.
+Prioritize user safety and adherence to community standards of RanTok Video Chat.
 `,
 });
 

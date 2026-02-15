@@ -1,4 +1,3 @@
-
 "use client";
 
 import React, { useState } from 'react';
@@ -27,7 +26,7 @@ export function AdminDashboard() {
     try {
       const result = await adminContentModerationAid({
         reportedContentText: text,
-        contextDetails: "Reported by multiple users for violation of community standards."
+        contextDetails: "Reported by multiple users for violation of community standards on RanTok Video Chat."
       });
       setAiResult(result);
     } catch (error) {
@@ -46,7 +45,7 @@ export function AdminDashboard() {
       <div className="flex justify-between items-center">
         <div>
           <h1 className="text-4xl font-bold text-foreground flex items-center gap-3">
-            <Shield className="h-8 w-8 text-primary" /> RanTok Admin
+            <Shield className="h-8 w-8 text-primary" /> RanTok Video Chat Admin
           </h1>
           <p className="text-muted-foreground mt-1">Global Content Moderation & User Management</p>
         </div>

@@ -1,4 +1,3 @@
-
 "use client";
 
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
@@ -232,8 +231,9 @@ export default function RanTokEngine() {
               </div>
             </div>
             <div>
-              <h1 className="text-6xl font-black text-white tracking-tighter italic drop-shadow-2xl">RanTok</h1>
-              <div className="flex items-center justify-center gap-2 mt-3 bg-white/5 py-1 px-4 rounded-full border border-white/10 safe-blur">
+              <h1 className="text-5xl font-black text-white tracking-tighter italic drop-shadow-2xl leading-none">RanTok</h1>
+              <span className="text-primary font-black text-xl tracking-widest uppercase italic block mt-1">Video Chat</span>
+              <div className="flex items-center justify-center gap-2 mt-4 bg-white/5 py-1 px-4 rounded-full border border-white/10 safe-blur">
                 <div className="w-2 h-2 bg-green-500 rounded-full animate-pulse" />
                 <p className="text-white/60 text-[11px] font-bold uppercase tracking-[0.2em]">{onlineCount} EN LÍNEA</p>
               </div>
@@ -288,7 +288,7 @@ export default function RanTokEngine() {
               >
                 COMENZAR AHORA
               </Button>
-              <p className="text-white/30 text-[9px] px-10 leading-relaxed font-medium">Al pulsar COMENZAR, confirmas que eres mayor de 18 años y aceptas nuestras normas de uso.</p>
+              <p className="text-white/30 text-[9px] px-10 leading-relaxed font-medium">Al pulsar COMENZAR, confirmas que eres mayor de 18 años y aceptas nuestras normas de uso de RanTok Video Chat.</p>
             </div>
           </div>
         </div>
@@ -312,7 +312,7 @@ export default function RanTokEngine() {
         {isGlobal ? (
           <div className="w-full h-full bg-slate-900 animate-in fade-in duration-500">
             <iframe 
-              src="https://meet.jit.si/RanTokGlobalRoomSecure_Live" 
+              src="https://meet.jit.si/RanTokVideoChat_GlobalRoom_Secure" 
               className="w-full h-full border-none"
               allow="camera; microphone; fullscreen; display-capture; autoplay"
               onLoad={finishTransition}
@@ -396,7 +396,7 @@ export default function RanTokEngine() {
 
             <div className="flex items-center gap-2.5 bg-white/10 safe-blur px-4 py-2 rounded-full border border-white/10 shadow-lg">
               <div className="w-2 h-2 bg-green-500 rounded-full animate-pulse shadow-[0_0_10px_rgba(34,197,94,0.8)]" />
-              <span className="text-[10px] text-white/90 font-black uppercase tracking-[0.2em]">Live Global</span>
+              <span className="text-[10px] text-white/90 font-black uppercase tracking-[0.2em]">RanTok Live</span>
             </div>
           </div>
 
@@ -453,7 +453,7 @@ export default function RanTokEngine() {
               <AlertCircle className="h-6 w-6 text-red-500" /> Reportar Usuario
             </DialogTitle>
             <DialogDescription className="text-white/60 text-sm">
-              Ayúdanos a mantener RanTok seguro. ¿Cuál es el problema con {currentUser.name}?
+              Ayúdanos a mantener RanTok Video Chat seguro. ¿Cuál es el problema con {currentUser.name}?
             </DialogDescription>
           </DialogHeader>
           <div className="flex flex-col gap-3 py-4">
@@ -487,7 +487,7 @@ export default function RanTokEngine() {
             <span className="text-white text-2xl font-black tracking-tighter uppercase italic">Saltando...</span>
             <div className="flex items-center gap-2 text-primary font-black text-[11px] uppercase tracking-[0.4em] animate-pulse">
               <Sparkles className="h-3.5 w-3.5" />
-              <span>Conectando con {currentUser.name.split(',')[0]}</span>
+              <span>Conectando en RanTok Video Chat</span>
             </div>
           </div>
         </div>
