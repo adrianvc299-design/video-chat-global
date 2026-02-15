@@ -45,7 +45,6 @@ export const FirebaseProvider: React.FC<FirebaseProviderProps> = ({
 
   useEffect(() => {
     if (!auth) {
-      // Si no hay auth, marcamos como cargado pero sin usuario
       setUserAuthState(prev => ({ ...prev, isUserLoading: false }));
       return;
     }

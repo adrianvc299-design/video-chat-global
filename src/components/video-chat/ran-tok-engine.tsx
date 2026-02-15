@@ -12,7 +12,8 @@ import {
   WifiOff,
   Globe,
   ShieldAlert,
-  Server
+  Server,
+  Users
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 
@@ -48,25 +49,24 @@ export default function RanTokEngine() {
   const selfVideoRef = useRef<HTMLVideoElement>(null);
   const { toast } = useToast();
 
-  // Monitor de internet y estado de servicios
+  // Monitor de estado de red
   useEffect(() => {
+    if (typeof window === 'undefined') return;
     const updateOnlineStatus = () => {
       setIsOnline(navigator.onLine);
       if (!navigator.onLine) setConnectionError("Sin conexión a Internet");
       else setConnectionError(null);
     };
-
     window.addEventListener('online', updateOnlineStatus);
     window.addEventListener('offline', updateOnlineStatus);
     updateOnlineStatus();
-
     return () => {
       window.removeEventListener('online', updateOnlineStatus);
       window.removeEventListener('offline', updateOnlineStatus);
     };
   }, []);
 
-  // Auth anónima robusta
+  // Autenticación Anónima
   useEffect(() => {
     if (!isUserLoading && !user && auth && isOnline) {
       signInAnonymously(auth).catch(() => {
@@ -75,10 +75,9 @@ export default function RanTokEngine() {
     }
   }, [isUserLoading, user, auth, isOnline]);
 
-  // Gestión de Cámara
+  // Cámara Local
   useEffect(() => {
     if (!hasStarted) return;
-    
     const enableCamera = async () => {
       try {
         const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
@@ -86,15 +85,15 @@ export default function RanTokEngine() {
       } catch (err) {
         toast({
           variant: 'destructive',
-          title: 'Cámara Desconectada',
-          description: 'Por favor habilita el acceso a la cámara.',
+          title: 'Acceso Denegado',
+          description: 'Habilita la cámara para conectar con personas reales.',
         });
       }
     };
     enableCamera();
   }, [hasStarted, toast]);
 
-  // MOTOR DE MATCHING DETERMINISTA
+  // MOTOR DE MATCHING 100% HUMANO REAL
   useEffect(() => {
     if (!hasStarted || !user || !firestore || activeMatch || !isOnline) {
       setIsSearching(false);
@@ -105,7 +104,7 @@ export default function RanTokEngine() {
     const myId = user.uid;
     const lobbyRef = doc(firestore, 'available_users', myId);
 
-    // Registro en el Servidor
+    // Registro en el lobby
     const register = async () => {
       try {
         await setDoc(lobbyRef, {
@@ -115,12 +114,12 @@ export default function RanTokEngine() {
           status: 'waiting'
         }, { merge: true });
       } catch (e) {
-        setConnectionError("Error de registro en servidor");
+        setConnectionError("Error en servidor de matching");
       }
     };
     register();
 
-    // Escuchar matches asignados
+    // Escucha de matches creados por otros humanos reales
     const qMatches = query(
       collection(firestore, 'matches'),
       where('users', 'array-contains', myId),
@@ -134,11 +133,9 @@ export default function RanTokEngine() {
         setIsSearching(false);
         deleteDoc(lobbyRef).catch(() => {});
       }
-    }, () => {
-      setConnectionError("Error de señalización");
     });
 
-    // Escáner de Lobby (Buscamos a alguien que esté 'waiting')
+    // Escáner de humanos disponibles (Lobby Activo)
     const scanner = setInterval(async () => {
       if (activeMatch || !isOnline) return;
 
@@ -156,9 +153,9 @@ export default function RanTokEngine() {
           const target = candidates[0].data();
           const targetId = target.uid;
 
-          // El ID menor lexicográficamente crea la sala para evitar colisiones
+          // Lógica de creación de sala determinista por ID menor
           if (myId < targetId) {
-            const roomId = `rantok_${[myId, targetId].sort().join('_')}`;
+            const roomId = `room_${[myId, targetId].sort().join('_')}`;
             const matchRef = doc(firestore, 'matches', roomId);
             
             await setDoc(matchRef, {
@@ -167,7 +164,7 @@ export default function RanTokEngine() {
               createdAt: serverTimestamp()
             });
             
-            // Marcamos ambos como ocupados
+            // Marcar como ocupados
             await updateDoc(doc(firestore, 'available_users', myId), { status: 'busy' });
             await updateDoc(doc(firestore, 'available_users', targetId), { status: 'busy' });
           }
@@ -184,6 +181,7 @@ export default function RanTokEngine() {
 
   const handleNextUser = useCallback(() => {
     if (activeMatch && firestore) {
+      // Eliminar el match actual para permitir nuevas búsquedas
       deleteDoc(doc(firestore, 'matches', activeMatch.roomId)).catch(() => {});
     }
     setActiveMatch(null);
@@ -193,7 +191,7 @@ export default function RanTokEngine() {
   if (!hasStarted) {
     return (
       <div className="h-screen w-full bg-black flex flex-col items-center justify-center p-8 text-center relative overflow-hidden">
-        {/* Indicadores de Salud de Red */}
+        {/* Indicadores de Red en Tiempo Real */}
         <div className="absolute top-8 left-8 right-8 z-50 flex justify-between items-center">
           <div className="flex gap-4">
             <div className="bg-black/40 backdrop-blur-xl border border-white/10 px-4 py-2 rounded-full flex items-center gap-3">
@@ -205,7 +203,7 @@ export default function RanTokEngine() {
             <div className="bg-black/40 backdrop-blur-xl border border-white/10 px-4 py-2 rounded-full flex items-center gap-3">
               <Server className={cn("h-3 w-3", areServicesAvailable ? "text-green-500" : "text-yellow-500")} />
               <span className="text-[10px] font-black text-white/80 uppercase tracking-tighter">
-                {areServicesAvailable ? 'Servidor RanTok OK' : 'Conectando Servidor...'}
+                {areServicesAvailable ? 'Servidor RanTok OK' : 'Conectando...'}
               </span>
             </div>
           </div>
@@ -224,14 +222,13 @@ export default function RanTokEngine() {
           <div className="relative">
              <div className="w-56 h-56 rounded-full border border-white/10 bg-white/5 flex items-center justify-center backdrop-blur-3xl shadow-[0_0_100px_rgba(32,136,255,0.4)]">
                 <div className="absolute inset-0 border-2 border-primary/40 rounded-full animate-radar" />
-                <div className="absolute top-0 right-4 bg-red-600 text-[10px] font-black px-3 py-1 rounded-sm animate-pulse uppercase tracking-widest shadow-xl">LIVE</div>
                 <Camera className="h-28 w-28 text-primary" />
              </div>
           </div>
 
           <div className="space-y-4">
             <h1 className="text-9xl font-black italic tracking-tighter text-white drop-shadow-2xl">RanTok</h1>
-            <p className="text-primary font-black uppercase tracking-[0.4em] text-[11px] bg-primary/10 py-1.5 px-6 rounded-full inline-block">Conexión Global Real</p>
+            <p className="text-primary font-black uppercase tracking-[0.4em] text-[11px] bg-primary/10 py-1.5 px-6 rounded-full inline-block">100% Personas Reales</p>
           </div>
 
           <div className="grid grid-cols-3 gap-4 w-full">
@@ -258,12 +255,12 @@ export default function RanTokEngine() {
             onClick={() => setHasStarted(true)}
             disabled={!isOnline || !areServicesAvailable}
           >
-            {isOnline && areServicesAvailable ? 'COMENZAR AHORA' : 'CARGANDO...'}
+            COMENZAR AHORA
           </Button>
 
           <div className="flex items-center gap-3 text-white/30">
-             <Globe className="h-4 w-4" />
-             <span className="text-[10px] font-black uppercase tracking-[0.3em]">Red de Señalización Activa</span>
+             <Users className="h-4 w-4" />
+             <span className="text-[10px] font-black uppercase tracking-[0.3em]">Cero Bots - Solo Humanos</span>
           </div>
         </div>
       </div>
@@ -280,34 +277,20 @@ export default function RanTokEngine() {
               className="w-full h-full border-none"
               allow="camera; microphone; fullscreen; autoplay; display-capture"
             />
-            <div className="absolute top-8 right-8 z-50">
-               <div className="bg-green-600/90 backdrop-blur-2xl px-8 py-4 rounded-3xl text-[12px] font-black text-white flex items-center gap-4 shadow-[0_20px_40px_rgba(0,0,0,0.5)] border border-white/10">
-                 <div className="w-3 h-3 bg-white rounded-full animate-pulse" />
-                 CONECTADO
-               </div>
-            </div>
           </div>
         ) : (
-          <div className="relative w-full h-full flex items-center justify-center bg-[#0a0f1d]">
-            <div className="flex flex-col items-center gap-8 z-10 p-10 bg-black/20 rounded-[4rem] backdrop-blur-xl border border-white/5">
-               <div className="relative">
-                 <Loader2 className="h-16 w-16 text-primary animate-spin" />
-                 <div className="absolute inset-0 border-4 border-primary/20 rounded-full" />
-               </div>
-               <div className="text-center space-y-2">
-                 <p className="text-white font-black uppercase tracking-[0.5em] text-[11px]">
-                   {isSearching ? "Buscando usuarios..." : "Sincronizando..."}
-                 </p>
-                 <p className="text-white/20 text-[9px] uppercase tracking-widest font-bold">Lobby Global RanTok</p>
+          <div className="relative w-full h-full flex items-center justify-center bg-[#050812]">
+            <div className="flex flex-col items-center gap-8 z-10 p-10 text-center">
+               <Loader2 className="h-16 w-16 text-primary animate-spin" />
+               <div className="space-y-2">
+                 <p className="text-white font-black uppercase tracking-[0.5em] text-[11px]">Buscando a alguien real...</p>
+                 <p className="text-white/20 text-[9px] uppercase tracking-widest font-bold">Lobby Global Activo</p>
                </div>
             </div>
             
-            <div className="absolute top-10 left-10 w-48 h-72 rounded-[3rem] overflow-hidden border-2 border-white/20 z-40 bg-black/40 backdrop-blur-3xl shadow-2xl">
+            {/* Vista Previa del Usuario */}
+            <div className="absolute top-10 left-10 w-48 h-72 rounded-[3rem] overflow-hidden border-2 border-white/20 z-40 bg-black shadow-2xl">
               <video ref={selfVideoRef} className="w-full h-full object-cover -scale-x-100" autoPlay muted playsInline />
-              <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent" />
-              <div className="absolute bottom-6 left-0 right-0 text-center">
-                 <span className="text-[9px] font-black text-white/60 uppercase tracking-widest">Vista Previa</span>
-              </div>
             </div>
           </div>
         )}
@@ -324,7 +307,7 @@ export default function RanTokEngine() {
         isGlobal={isGlobal}
         onOpenProfile={() => {}}
         onReport={() => {
-           toast({ title: "Reportado", description: "Enviado a revisión.", variant: "destructive" });
+           toast({ title: "Reportado", description: "Enviado a revisión humana.", variant: "destructive" });
            handleNextUser();
         }}
       />

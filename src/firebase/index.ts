@@ -6,8 +6,8 @@ import { getAuth, Auth } from 'firebase/auth';
 import { getFirestore, Firestore } from 'firebase/firestore';
 
 /**
- * Inicialización defensiva para Next.js 15.
- * Garantiza que Firebase solo se inicialice en el cliente.
+ * Inicialización de Firebase blindada para el cliente.
+ * Evita errores 500 en Vercel al garantizar que NO se ejecute en el servidor.
  */
 export function initializeFirebase() {
   if (typeof window === 'undefined') {
@@ -16,7 +16,9 @@ export function initializeFirebase() {
 
   try {
     let app: FirebaseApp;
-    if (!getApps().length) {
+    const existingApps = getApps();
+    
+    if (existingApps.length === 0) {
       app = initializeApp(firebaseConfig);
     } else {
       app = getApp();
