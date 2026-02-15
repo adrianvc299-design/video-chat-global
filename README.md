@@ -1,27 +1,20 @@
-# 📹 RanTok - Despliegue en GitHub
+# 📹 RanTok - Solución de Despliegue
 
-Sigue estos pasos para conectar tu proyecto con el repositorio de la imagen (`video-chat-global`).
+La aplicación no se ejecutaba porque el repositorio en GitHub estaba vacío. Esto ocurre porque Git intentaba subir archivos pesados sin un `.gitignore`.
 
-### 1️⃣ Conectar con el Repositorio
-Copia y pega esto en tu terminal para configurar el destino:
-
-```bash
-git remote add origin https://github.com/adrianvc299-design/video-chat-global.git
-```
-
-### 2️⃣ Subir el Código (Rápido)
-Copia y pega este comando completo. Gracias al nuevo archivo `.gitignore`, ahora subirá en segundos:
+### 1️⃣ Subir Código (Solución Definitiva)
+Copia y pega este comando en tu terminal para limpiar la memoria de Git y subir solo lo necesario:
 
 ```bash
-git add . && git commit -m "Sincronización Inicial" && git branch -M main && git push -u origin main --force
+git rm -r --cached . && git add . && git commit -m "🚀 App Lista" && git push -u origin main --force
 ```
 
-### 3️⃣ Variables en Vercel
-Asegúrate de configurar estas variables en el panel de Vercel antes de darle a **Deploy**:
-- `GEMINI_API_KEY`
-- `NEXT_PUBLIC_FIREBASE_API_KEY`
-- `NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN`
-- `NEXT_PUBLIC_FIREBASE_PROJECT_ID`
-- `NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET`
-- `NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID`
-- `NEXT_PUBLIC_FIREBASE_APP_ID`
+### 2️⃣ Comprobar en Vercel
+Una vez ejecutado el comando:
+1. Ve a tu proyecto en Vercel.
+2. Verás que ahora **sí detecta los archivos**.
+3. Asegúrate de que el **Root Directory** sea `./`.
+4. En **Environment Variables**, revisa que no falte ninguna letra en los nombres (ej. `AUTH_DOMAIN` completo).
+
+### 3️⃣ Ejecución
+Dale a **Redeploy** y la app se ejecutará automáticamente.
