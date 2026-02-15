@@ -1,3 +1,4 @@
+
 "use client"
 
 import * as React from "react"
@@ -638,14 +639,12 @@ const SidebarMenuSkeleton = React.forwardRef<
     showIcon?: boolean
   }
 >(({ className, showIcon = false, ...props }, ref) => {
-  // Evitar Math.random durante el SSR para prevenir desajustes de hidratación
-  const [mounted, setMounted] = React.useState(false)
-  React.useEffect(() => setMounted(true), [])
-  
-  const width = React.useMemo(() => {
-    if (!mounted) return "70%"
-    return `${Math.floor(Math.random() * 40) + 50}%`
-  }, [mounted])
+  const [width, setWidth] = React.useState("70%")
+
+  React.useEffect(() => {
+    // Generamos el valor aleatorio solo en el cliente para evitar desajustes de hidratación
+    setWidth(`${Math.floor(Math.random() * 40) + 50}%`)
+  }, [])
 
   return (
     <div
