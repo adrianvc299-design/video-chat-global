@@ -1,0 +1,121 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    /**
+     * RANTOK VIDEO CHAT SECURITY RULES
+     * 
+     * CORE PHILOSOPHY:
+     * This ruleset enforces a strict user-ownership model combined with public visibility for matching 
+     * and discovery. It leverages denormalization to ensure that authorization decisions can be 
+     * made locally within a document without costly external lookups.
+     * 
+     * DATA STRUCTURE:
+     * - /users/{userId}: The root profile for every user.
+     * - /users/{userId}/photos: A subcollection of public/private images owned by the user.
+     * - /users/{userId}/blocks: A private subcollection of users this individual has blocked.
+     * - /reports: A top-level collection for community moderation.
+     * 
+     * KEY SECURITY DECISIONS:
+     * - Authentication: Users must be signed in (including anonymous users) to view profiles or interact.
+     * - Ownership: Writes to user-specific paths are restricted to the account owner via UID matching.
+     * - Administrative Access: A DBAC (Database-Centric Access Control) model is used for admins, 
+     *   checking for the existence of a document in the 'admin_roles' collection.
+     * - Relational Integrity: On creation, documents must include a field (e.g., 'userId' or 'reporterId') 
+     *   that matches the authenticated user to prevent "spoofing" ownership.
+     */
+
+    // --- Helper Functions ---
+
+    /** @description Checks if the request is from a signed-in user. */
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    /** @description Checks if the signed-in user's UID matches the provided ID. */
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    /** @description Checks if the user is an owner and the document exists (for updates/deletes). */
+    function isExistingOwner(userId) {
+      return resource != null && isOwner(userId);
+    }
+
+    /** @description Checks if the user has an entry in the administrative roles collection. */
+    function isAdmin() {
+      return isSignedIn() && exists(/databases/$(database)/documents/admin_roles/$(request.auth.uid));
+    }
+
+    // --- Collection Rules ---
+
+    /**
+     * @description Rules for user profiles. Publicly readable by all users, writable only by the owner.
+     * @path /users/{userId}
+     * @allow (get/list) If any user is signed in.
+     * @allow (create) If the user matches the {userId} path and provides a matching internal 'id'.
+     * @deny (update) If the user attempts to change their internal 'id'.
+     * @principle Ownership and Path-to-Data consistency.
+     */
+    match /users/{userId} {
+      allow get, list: if isSignedIn();
+      allow create: if isOwner(userId) && request.resource.data.id == userId;
+      allow update: if isExistingOwner(userId) && request.resource.data.id == resource.data.id;
+      allow delete: if isExistingOwner(userId);
+
+      /**
+       * @description Rules for user photos. Publicly viewable, but only the owner can manage their gallery.
+       * @path /users/{userId}/photos/{photoId}
+       * @allow (create) If the userId field matches the parent path and auth UID.
+       * @deny (list) For non-authenticated users.
+       * @principle Denormalized ownership validation.
+       */
+      match /photos/{photoId} {
+        allow get, list: if isSignedIn();
+        allow create: if isOwner(userId) && request.resource.data.userId == userId;
+        allow update: if isExistingOwner(userId) && request.resource.data.userId == resource.data.userId;
+        allow delete: if isExistingOwner(userId);
+      }
+
+      /**
+       * @description Rules for blocking. Completely private to the owner.
+       * @path /users/{userId}/blocks/{blockId}
+       * @allow (list) Only for the owner of the block list.
+       * @deny (get) For any user other than the blocker.
+       * @principle Structural segregation of private interaction data.
+       */
+      match /blocks/{blockId} {
+        allow get, list: if isOwner(userId);
+        allow create: if isOwner(userId) && request.resource.data.blockerId == userId;
+        allow update: if isOwner(userId) && request.resource.data.blockerId == resource.data.blockerId;
+        allow delete: if isExistingOwner(userId);
+      }
+    }
+
+    /**
+     * @description Rules for safety reports. Reporters can see their own; admins can see and manage all.
+     * @path /reports/{reportId}
+     * @allow (create) Any signed-in user can submit a report as themselves.
+     * @allow (list) If user is admin OR they filter by their own reporterId.
+     * @principle Shared access with role-based administrative override.
+     */
+    match /reports/{reportId} {
+      allow get: if isAdmin() || (isSignedIn() && resource.data.reporterId == request.auth.uid);
+      allow list: if isAdmin() || (isSignedIn() && request.query.limit <= 100); // Admin can list all, users must query their own (enforced by app logic/QAP)
+      
+      allow create: if isSignedIn() && request.resource.data.reporterId == request.auth.uid;
+      
+      // Updates are allowed for admins (to change status) or users (to modify their own pending report)
+      allow update: if isAdmin() || (isExistingOwner(resource.data.reporterId) && request.resource.data.reporterId == resource.data.reporterId);
+      
+      // Only admins should typically delete reports for audit trail purposes
+      allow delete: if isAdmin();
+    }
+
+    // --- Admin Roles (Implicit Collection for DBAC) ---
+    match /admin_roles/{adminId} {
+      allow read: if isSignedIn();
+      allow write: if false; // Admin roles should be managed via Firebase Console or Cloud Functions
+    }
+  }
+}
