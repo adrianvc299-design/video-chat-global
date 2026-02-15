@@ -1,3 +1,4 @@
+
 'use client';
 
 import { firebaseConfig } from './config';
@@ -6,10 +7,11 @@ import { getAuth, Auth } from 'firebase/auth';
 import { getFirestore, Firestore } from 'firebase/firestore';
 
 /**
- * Inicialización de Firebase blindada para el cliente.
- * Evita errores 500 en Vercel al garantizar que NO se ejecute en el servidor.
+ * Inicialización de Firebase blindada para Next.js 15.
+ * Garantiza que NO se ejecute en el servidor para evitar Error 500 en Vercel.
  */
 export function initializeFirebase() {
+  // Verificación estricta de entorno de cliente
   if (typeof window === 'undefined') {
     return { firebaseApp: null, auth: null, firestore: null };
   }
@@ -33,10 +35,12 @@ export function initializeFirebase() {
       firestore
     };
   } catch (error) {
+    // Falla silenciosa en caso de error de inicialización
     return { firebaseApp: null, auth: null, firestore: null };
   }
 }
 
+// Re-exports de utilidades del cliente
 export * from './provider';
 export * from './firestore/use-collection';
 export * from './firestore/use-doc';
