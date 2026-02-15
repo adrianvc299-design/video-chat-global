@@ -1,186 +1,41 @@
+
 {
   "entities": {
     "UserProfile": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "title": "UserProfile",
       "type": "object",
-      "description": "Represents a user's profile in the RanTok video chat application, containing personal information, preferences, and status.",
+      "description": "Represents a user's profile in the RanTok video chat application.",
       "properties": {
-        "id": {
-          "type": "string",
-          "description": "Unique identifier for the UserProfile entity."
-        },
-        "username": {
-          "type": "string",
-          "description": "The display name chosen by the user, unique across the application."
-        },
-        "gender": {
-          "type": "string",
-          "description": "The gender of the user ('Male' or 'Female') used for filtering chat partners.",
-          "format": "enum"
-        },
-        "bio": {
-          "type": "string",
-          "description": "A short biography or description provided by the user."
-        },
-        "profilePictureUrl": {
-          "type": "string",
-          "description": "The URL to the user's primary profile picture, stored in Firebase Storage.",
-          "format": "uri"
-        },
-        "isVerified": {
-          "type": "boolean",
-          "description": "Indicates whether the user's account has been verified by an administrator."
-        },
-        "lastActiveAt": {
-          "type": "string",
-          "description": "Timestamp indicating the last time the user was active on the platform.",
-          "format": "date-time"
-        },
-        "createdAt": {
-          "type": "string",
-          "description": "Timestamp when the user profile was created.",
-          "format": "date-time"
-        },
-        "updatedAt": {
-          "type": "string",
-          "description": "Timestamp when the user profile was last updated.",
-          "format": "date-time"
-        }
+        "id": { "type": "string" },
+        "username": { "type": "string" },
+        "gender": { "type": "string", "enum": ["male", "female", "all"] },
+        "lastActiveAt": { "type": "string", "format": "date-time" }
       },
-      "required": [
-        "id",
-        "username",
-        "gender",
-        "isVerified",
-        "createdAt",
-        "updatedAt"
-      ]
+      "required": ["id", "username", "gender"]
     },
-    "Photo": {
-      "$schema": "http://json-schema.org/draft-07/schema#",
-      "title": "Photo",
+    "AvailableUser": {
+      "title": "AvailableUser",
       "type": "object",
-      "description": "Represents a photo uploaded by a user to their profile gallery, with its storage location.",
       "properties": {
-        "id": {
-          "type": "string",
-          "description": "Unique identifier for the Photo entity."
-        },
-        "userId": {
-          "type": "string",
-          "description": "Reference to the UserProfile who owns this photo. (Relationship: UserProfile 1:N Photo)"
-        },
-        "url": {
-          "type": "string",
-          "description": "The URL to the photo's location in Firebase Storage.",
-          "format": "uri"
-        },
-        "caption": {
-          "type": "string",
-          "description": "An optional descriptive caption for the photo."
-        },
-        "uploadedAt": {
-          "type": "string",
-          "description": "Timestamp when the photo was uploaded.",
-          "format": "date-time"
-        }
-      },
-      "required": [
-        "id",
-        "userId",
-        "url",
-        "uploadedAt"
-      ]
+        "userId": { "type": "string" },
+        "gender": { "type": "string" },
+        "lookingFor": { "type": "string" },
+        "timestamp": { "type": "number" }
+      }
     },
-    "Report": {
-      "$schema": "http://json-schema.org/draft-07/schema#",
-      "title": "Report",
+    "Match": {
+      "title": "Match",
       "type": "object",
-      "description": "Represents an instance where a user reports another user for inappropriate behavior, managed by administrators.",
       "properties": {
-        "id": {
-          "type": "string",
-          "description": "Unique identifier for the Report entity."
-        },
-        "reporterId": {
-          "type": "string",
-          "description": "Reference to the UserProfile who submitted the report. (Relationship: UserProfile 1:N Report)"
-        },
-        "reportedUserId": {
-          "type": "string",
-          "description": "Reference to the UserProfile who is being reported. (Relationship: UserProfile 1:N Report)"
-        },
-        "reason": {
-          "type": "string",
-          "description": "A detailed description of the reason for the report."
-        },
-        "status": {
-          "type": "string",
-          "description": "The current status of the report (e.g., 'Pending', 'Reviewed', 'Action Taken', 'Dismissed').",
-          "format": "enum"
-        },
-        "adminNotes": {
-          "type": "string",
-          "description": "Notes added by an administrator during the review process."
-        },
-        "reportedAt": {
-          "type": "string",
-          "description": "Timestamp when the report was submitted.",
-          "format": "date-time"
-        },
-        "resolvedAt": {
-          "type": "string",
-          "description": "Timestamp when the report was resolved by an administrator.",
-          "format": "date-time"
-        }
-      },
-      "required": [
-        "id",
-        "reporterId",
-        "reportedUserId",
-        "reason",
-        "status",
-        "reportedAt"
-      ]
-    },
-    "Block": {
-      "$schema": "http://json-schema.org/draft-07/schema#",
-      "title": "Block",
-      "type": "object",
-      "description": "Records when one user blocks another user, preventing further interaction.",
-      "properties": {
-        "id": {
-          "type": "string",
-          "description": "Unique identifier for the Block entity."
-        },
-        "blockerId": {
-          "type": "string",
-          "description": "Reference to the UserProfile who initiated the block. (Relationship: UserProfile 1:N Block)"
-        },
-        "blockedUserId": {
-          "type": "string",
-          "description": "Reference to the UserProfile who has been blocked. (Relationship: UserProfile 1:N Block)"
-        },
-        "blockedAt": {
-          "type": "string",
-          "description": "Timestamp when the block was initiated.",
-          "format": "date-time"
-        }
-      },
-      "required": [
-        "id",
-        "blockerId",
-        "blockedUserId",
-        "blockedAt"
-      ]
+        "users": { "type": "array", "items": { "type": "string" } },
+        "roomId": { "type": "string" },
+        "createdAt": { "type": "number" }
+      }
     }
   },
   "auth": {
-    "providers": [
-      "password",
-      "anonymous"
-    ]
+    "providers": ["anonymous"]
   },
   "firestore": {
     "structure": [
@@ -188,75 +43,23 @@
         "path": "/users/{userId}",
         "definition": {
           "entityName": "UserProfile",
-          "schema": {
-            "$ref": "#/backend/entities/UserProfile"
-          },
-          "description": "Stores individual user profiles. Each document ID corresponds to the Firebase Authentication UID. Access is typically by `request.auth.uid == userId` for owner (read/write), and read-only for public fields for other authenticated users. Includes `username`, `gender`, `bio`, `profilePictureUrl`, `isVerified`, and timestamps.",
-          "params": [
-            {
-              "name": "userId",
-              "description": "The unique identifier of the user, matching their Firebase Authentication UID."
-            }
-          ]
+          "description": "User profile data."
         }
       },
       {
-        "path": "/users/{userId}/photos/{photoId}",
+        "path": "/available_users/{userId}",
         "definition": {
-          "entityName": "Photo",
-          "schema": {
-            "$ref": "#/backend/entities/Photo"
-          },
-          "description": "Stores photos uploaded by a specific user as a subcollection. Each document includes a denormalized `userId` field (matching the parent `userId`) for authorization independence. Only the owner (`request.auth.uid == userId`) can create, update, or delete photos in their subcollection. Photos can be readable by other users as part of a public profile.",
-          "params": [
-            {
-              "name": "userId",
-              "description": "The unique identifier of the user who owns this photo, matching their Firebase Authentication UID."
-            },
-            {
-              "name": "photoId",
-              "description": "The unique identifier for the photo within the user's gallery."
-            }
-          ]
+          "entityName": "AvailableUser",
+          "description": "Users currently looking for a match."
         }
       },
       {
-        "path": "/reports/{reportId}",
+        "path": "/matches/{matchId}",
         "definition": {
-          "entityName": "Report",
-          "schema": {
-            "$ref": "#/backend/entities/Report"
-          },
-          "description": "Stores reports submitted by users against other users. Each document includes denormalized `reporterId` and `reportedUserId` fields for authorization independence. Writable only by the `reporterId` (for initial creation/updates to their own report) and by administrators. Readable by the `reporterId` (to check status) and administrators for review.",
-          "params": [
-            {
-              "name": "reportId",
-              "description": "The unique identifier for a specific report."
-            }
-          ]
-        }
-      },
-      {
-        "path": "/users/{blockerId}/blocks/{blockId}",
-        "definition": {
-          "entityName": "Block",
-          "schema": {
-            "$ref": "#/backend/entities/Block"
-          },
-          "description": "Records when one user blocks another, stored as a private subcollection of the blocking user. Each document includes denormalized `blockerId` (matching the parent `blockerId`) and `blockedUserId` for authorization independence. Only the `blockerId` (`request.auth.uid == blockerId`) can create, read, or delete their own blocks.",
-          "params": [
-            {
-              "name": "blockerId",
-              "description": "The unique identifier of the user who initiated the block, matching their Firebase Authentication UID."
-            },
-            {
-              "name": "blockId",
-              "description": "The unique identifier for the block instance."
-            }
-          ]
+          "entityName": "Match",
+          "description": "Active chat sessions between two users."
         }
       }
-    ],
-    "reasoning": "The Firestore structure for RanTok Video Chat prioritizes security, scalability, and debuggability by strictly adhering to the core design principles, especially Authorization Independence and Structural Segregation. \n\n**Authorization Independence via Denormalization:**\nEach subcollection document (`/users/{userId}/photos/{photoId}`, `/users/{blockerId}/blocks/{blockId}`) includes a denormalized reference to its parent owner's ID (`userId`, `blockerId`). This is critical because it eliminates the need for `get()` operations in security rules to check ownership or relationships. For example, to verify if a user owns a photo, rules can directly compare `request.auth.uid` with `resource.data.userId` within the photo document itself, preventing non-atomic operations and making rules robust and easier to debug. Similarly, for reports (`/reports/{reportId}`), `reporterId` and `reportedUserId` are denormalized within the document, allowing direct authorization checks.\n\n**Structural Segregation for Homogeneous Security Posture:**\nCollections are designed such that all documents within them share the same security requirements. For example, `user profiles` (`/users/{userId}`) are globally addressable but individually owned, with specific fields potentially public while others are private to the user. `Photos` (`/users/{userId}/photos`) are segregated by user ownership. `Reports` (`/reports/{reportId}`) are in a single collection, but their `reporterId` and `reportedUserId` fields facilitate granular access control (reporters can view their own, admins can view all). `Blocks` (`/users/{blockerId}/blocks`) are entirely user-private. This segregation simplifies security rules significantly by avoiding complex conditional logic within rules; instead, access is determined by the collection path and denormalized fields.\n\n**QAPs (Rules are not Filters) and List Operations:**\nThe structure enables secure and efficient `list` operations without relying on security rules to act as data filters. \n*   For `UserProfile` (`/users/{userId}`): Users can query for other user profiles based on criteria like gender for matching. The rules permit reading user profiles, and the application's queries, not the rules, perform the filtering for matching. This ensures that rules only validate access, not restrict query results, adhering to QAPs. Public profiles (or specific public fields) are readable, while sensitive fields are restricted.\n*   For `Photos` (`/users/{userId}/photos`): A user can list their own photos directly via their user-specific path. Other users might view a specific user's public photos by querying that user's photo subcollection. Rules ensure only the owner can modify photos, but public photos are readable.\n*   For `Reports` (`/reports/{reportId}`): Users can list *their own* reports by querying the `/reports` collection with `where('reporterId', '==', request.auth.uid)`. Administrators, identified by an existence-based DBAC model (e.g., `admin_roles/{uid}` collection for `request.auth.uid` check), are granted full read/write access to this collection. This perfectly demonstrates QAPs: the client queries for relevant data, and rules enforce who *can* make that query.\n*   For `Blocks` (`/users/{blockerId}/blocks`): Users can only list their own blocks as dictated by the path-based ownership, satisfying QAPs by only allowing access to data they own.\n\n**DBAC and Invariants:**\nUser roles, specifically for administrators, are managed via an implicit database-centric access control (DBAC) approach. While not explicitly defined as an entity in `firestorePaths` due to schema constraints, the architecture assumes a collection like `/admin_roles/{adminUid}`. The existence of a document at this path signifies administrator status for `request.auth.uid`, making authorization checks explicit and independent of custom claims. All entities include `createdAt` and `updatedAt` timestamps, with `ownerId` or `userId` fields to enforce ownership, supporting critical data invariants efficiently through server-side timestamps and rules."
+    ]
   }
 }
