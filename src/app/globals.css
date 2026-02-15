@@ -5,26 +5,26 @@
 
 @layer base {
   :root {
-    --background: 206 33% 95%;
-    --foreground: 212 50% 10%;
-    --card: 0 0% 100%;
-    --card-foreground: 212 50% 10%;
-    --popover: 0 0% 100%;
-    --popover-foreground: 212 50% 10%;
+    --background: 212 50% 10%;
+    --foreground: 0 0% 100%;
+    --card: 212 50% 12%;
+    --card-foreground: 0 0% 100%;
+    --popover: 212 50% 10%;
+    --popover-foreground: 0 0% 100%;
     --primary: 212 100% 56%;
     --primary-foreground: 0 0% 100%;
     --secondary: 248 100% 65%;
     --secondary-foreground: 0 0% 100%;
-    --muted: 212 20% 90%;
-    --muted-foreground: 212 10% 40%;
+    --muted: 212 30% 15%;
+    --muted-foreground: 212 20% 60%;
     --accent: 212 100% 56%;
     --accent-foreground: 0 0% 100%;
     --destructive: 0 84.2% 60.2%;
     --destructive-foreground: 0 0% 98%;
-    --border: 212 20% 85%;
-    --input: 212 20% 85%;
+    --border: 212 30% 15%;
+    --input: 212 30% 15%;
     --ring: 212 100% 56%;
-    --radius: 1.25rem;
+    --radius: 1.5rem;
   }
 }
 
@@ -61,17 +61,13 @@
   box-shadow: 0 0 30px rgba(32, 136, 255, 0.5);
 }
 
-.glow-destructive {
-  box-shadow: 0 0 30px rgba(239, 68, 68, 0.5);
-}
-
 .animate-radar {
-  animation: radar 2s infinite ease-out;
+  animation: radar 2.5s infinite ease-out;
 }
 
 @keyframes radar {
-  0% { transform: scale(0.5); opacity: 0.8; }
-  100% { transform: scale(2.5); opacity: 0; }
+  0% { transform: scale(0.6); opacity: 0.8; }
+  100% { transform: scale(2.8); opacity: 0; }
 }
 
 input, textarea {
@@ -79,6 +75,6 @@ input, textarea {
 }
 
 .safe-blur {
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
+  backdrop-filter: blur(25px);
+  -webkit-backdrop-filter: blur(25px);
 }
