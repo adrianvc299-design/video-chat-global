@@ -13,23 +13,13 @@ import {
   Video, 
   Globe, 
   CameraOff, 
-  Users, 
-  User, 
   MapPin, 
-  Sparkles,
   Heart
 } from 'lucide-react';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 
 // Firebase Imports
-import { useFirebase, useUser } from '@/firebase';
+import { useFirebase, useUser, useCollection, useMemoFirebase } from '@/firebase';
 import { signInAnonymously } from 'firebase/auth';
 import { 
   doc, 
@@ -38,11 +28,9 @@ import {
   collection, 
   query, 
   where, 
-  getDocs, 
-  onSnapshot, 
   limit,
   addDoc,
-  onSnapshotsInSync
+  serverTimestamp
 } from 'firebase/firestore';
 
 interface UserData {
@@ -86,23 +74,21 @@ const MOCK_USERS: UserData[] = [
 ];
 
 export default function RanTokEngine() {
-  const { auth, firestore, user } = useFirebase();
+  const { auth, firestore } = useFirebase();
+  const { user } = useUser();
   const [hasStarted, setHasStarted] = useState(false);
   const [currentUserIndex, setCurrentUserIndex] = useState(0);
   const [isMuted, setIsMuted] = useState(false);
   const [isGlobal, setIsGlobal] = useState(false);
   const [genderFilter, setGenderFilter] = useState<'all' | 'male' | 'female'>('all');
   const [isProfileOpen, setIsProfileOpen] = useState(false);
-  const [isReportOpen, setIsReportOpen] = useState(false);
   const [isTransitioning, setIsTransitioning] = useState(false);
   const [hasCameraPermission, setHasCameraPermission] = useState(false);
   const [onlineCount, setOnlineCount] = useState(2450);
   const [likedUsers, setLikedUsers] = useState<UserData[]>([]);
-  
   const [activeMatch, setActiveMatch] = useState<{roomId: string} | null>(null);
   
   const selfVideoRef = useRef<HTMLVideoElement>(null);
-  const touchStart = useRef<number | null>(null);
   const { toast } = useToast();
 
   const filteredUsers = useMemo(() => {
@@ -111,14 +97,23 @@ export default function RanTokEngine() {
 
   const currentUser = filteredUsers[currentUserIndex % filteredUsers.length];
 
-  // Auth Initialization
+  // Auth & Permissions
   useEffect(() => {
-    if (!user) {
-      signInAnonymously(auth).catch(() => {});
+    if (hasStarted && !user) {
+      signInAnonymously(auth).catch((e) => console.error("Auth error", e));
     }
-  }, [user, auth]);
 
-  // Online Counter
+    if (hasStarted) {
+      navigator.mediaDevices.getUserMedia({ video: true, audio: true })
+        .then(stream => {
+          setHasCameraPermission(true);
+          if (selfVideoRef.current) selfVideoRef.current.srcObject = stream;
+        })
+        .catch(() => setHasCameraPermission(false));
+    }
+  }, [hasStarted, user, auth]);
+
+  // Online Counter Animation
   useEffect(() => {
     const interval = setInterval(() => {
       setOnlineCount(prev => prev + (Math.random() > 0.5 ? 1 : -1));
@@ -126,74 +121,68 @@ export default function RanTokEngine() {
     return () => clearInterval(interval);
   }, []);
 
-  // Matching Logic
-  useEffect(() => {
-    if (!hasStarted || !user || !firestore) return;
-
-    const getCamera = async () => {
-      try {
-        const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
-        setHasCameraPermission(true);
-        if (selfVideoRef.current) selfVideoRef.current.srcObject = stream;
-      } catch (e) {
-        setHasCameraPermission(false);
-      }
-    };
-    getCamera();
-
-    // Listen for matches
-    const matchesQuery = query(
+  // Matching Query
+  const matchesQuery = useMemoFirebase(() => {
+    if (!firestore || !user) return null;
+    return query(
       collection(firestore, 'matches'),
       where('users', 'array-contains', user.uid),
       limit(1)
     );
+  }, [firestore, user]);
 
-    const unsubscribeMatches = onSnapshot(matchesQuery, (snapshot) => {
-      if (!snapshot.empty) {
-        const data = snapshot.docs[0].data();
-        setActiveMatch({ roomId: data.roomId });
-        setIsTransitioning(false);
-      }
-    });
+  const { data: matches } = useCollection(matchesQuery);
 
-    // Announce availability
+  useEffect(() => {
+    if (matches && matches.length > 0) {
+      setActiveMatch({ roomId: matches[0].roomId });
+      setIsTransitioning(false);
+    } else {
+      setActiveMatch(null);
+    }
+  }, [matches]);
+
+  // Heartbeat & Matchmaking
+  useEffect(() => {
+    if (!hasStarted || !user || !firestore || activeMatch) return;
+
     const availableRef = doc(firestore, 'available_users', user.uid);
     setDoc(availableRef, {
       userId: user.uid,
-      gender: 'unknown',
+      gender: 'all',
       timestamp: Date.now()
     });
 
-    // Check for others
-    const findOthers = async () => {
+    const checkInterval = setInterval(async () => {
       const othersQuery = query(
         collection(firestore, 'available_users'),
         where('userId', '!=', user.uid),
         limit(1)
       );
-      const othersSnap = await getDocs(othersQuery);
-      if (!othersSnap.empty) {
-        const otherUser = othersSnap.docs[0].data();
-        const roomId = `RanTok_${Math.random().toString(36).substring(7)}`;
+      const snap = await (async () => {
+        try { return await (await import('firebase/firestore')).getDocs(othersQuery); } catch { return null; }
+      })();
+
+      if (snap && !snap.empty) {
+        const other = snap.docs[0].data();
+        const roomId = `RanTok_${[user.uid, other.userId].sort().join('_')}`;
         
-        await addDoc(collection(firestore, 'matches'), {
-          users: [user.uid, otherUser.userId],
+        addDoc(collection(firestore, 'matches'), {
+          users: [user.uid, other.userId],
           roomId,
-          createdAt: Date.now()
+          createdAt: serverTimestamp()
         });
         
-        // Cleanup
-        await deleteDoc(doc(firestore, 'available_users', user.uid));
-        await deleteDoc(doc(firestore, 'available_users', otherUser.userId));
+        deleteDoc(availableRef);
+        deleteDoc(doc(firestore, 'available_users', other.userId));
       }
-    };
-    findOthers();
+    }, 3000);
 
     return () => {
-      unsubscribeMatches();
+      clearInterval(checkInterval);
       deleteDoc(availableRef).catch(() => {});
     };
-  }, [hasStarted, user, firestore]);
+  }, [hasStarted, user, firestore, activeMatch]);
 
   const handleNextUser = useCallback(async () => {
     setIsTransitioning(true);
@@ -206,15 +195,14 @@ export default function RanTokEngine() {
     setTimeout(() => {
       setIsTransitioning(false);
       setCurrentUserIndex(prev => (prev + 1) % filteredUsers.length);
-      // Restart availability if no real match found during transition
       if (user && firestore) {
          setDoc(doc(firestore, 'available_users', user.uid), {
           userId: user.uid,
-          gender: 'unknown',
+          gender: 'all',
           timestamp: Date.now()
         });
       }
-    }, 1500);
+    }, 1200);
   }, [user, firestore, filteredUsers.length]);
 
   const handleLike = () => {
@@ -316,14 +304,18 @@ export default function RanTokEngine() {
               <SheetContent side="right" className="bg-slate-950 border-white/10 text-white">
                 <SheetHeader><SheetTitle className="text-white">Favoritos</SheetTitle></SheetHeader>
                 <div className="mt-8 space-y-4">
-                  {likedUsers.map(u => (
-                    <div key={u.id} className="flex items-center gap-4 bg-white/5 p-3 rounded-2xl border border-white/10">
-                      <div className="relative h-10 w-10 rounded-full overflow-hidden">
-                        <Image src={u.avatar} alt={u.name} fill className="object-cover" />
+                  {likedUsers.length === 0 ? (
+                    <p className="text-white/40 text-sm text-center py-10">No tienes likes todavía</p>
+                  ) : (
+                    likedUsers.map(u => (
+                      <div key={u.id} className="flex items-center gap-4 bg-white/5 p-3 rounded-2xl border border-white/10">
+                        <div className="relative h-10 w-10 rounded-full overflow-hidden">
+                          <Image src={u.avatar} alt={u.name} fill className="object-cover" />
+                        </div>
+                        <p className="text-sm font-bold">{u.name}</p>
                       </div>
-                      <p className="text-sm font-bold">{u.name}</p>
-                    </div>
-                  ))}
+                    ))
+                  )}
                 </div>
               </SheetContent>
             </Sheet>
@@ -350,7 +342,7 @@ export default function RanTokEngine() {
         onToggleGlobal={() => setIsGlobal(!isGlobal)}
         isGlobal={isGlobal}
         onOpenProfile={() => setIsProfileOpen(true)}
-        onReport={() => setIsReportOpen(true)}
+        onReport={() => {}}
       />
 
       <UserProfileOverlay isOpen={isProfileOpen} onClose={() => setIsProfileOpen(false)} user={currentUser} />

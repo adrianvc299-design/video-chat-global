@@ -13,11 +13,6 @@ const inter = Inter({
 export const metadata: Metadata = {
   title: 'RanTok Video Chat | Conexión Global',
   description: 'Conecta al instante con personas de todo el mundo mediante video chat aleatorio y seguro.',
-  openGraph: {
-    title: 'RanTok Video Chat - Conexión Global',
-    description: 'La experiencia de video chat más rápida y segura del mundo.',
-    type: 'website',
-  },
 };
 
 export const viewport: Viewport = {
@@ -34,7 +29,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="es" className={inter.variable}>
+    <html lang="es" className={`${inter.variable} dark`}>
       <body className="font-sans antialiased bg-black overflow-hidden select-none text-foreground">
         <FirebaseClientProvider>
           {children}
